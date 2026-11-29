@@ -200,7 +200,7 @@
     </div>
 
     <div id="controls-hint" class="hidden">
-      <strong>MOVER:</strong> ← → ↑ ↓ &nbsp;|&nbsp; <strong>CORRER/ESQUIVE:</strong> ←← o →→ &nbsp;|&nbsp; <strong>SALTAR:</strong> ↑↑ / Espacio &nbsp;|&nbsp; <strong>AGACHAR:</strong> ↓↓ &nbsp;|&nbsp; <strong>GOLPEAR:</strong> Z / J
+      <strong>MOVER:</strong> ← → ↑ ↓ &nbsp;|&nbsp; <strong>CORRER/ESQUIVE:</strong> ←← o →→ &nbsp;|&nbsp; <strong>SALTAR:</strong> ↑↑ / Espacio &nbsp;|&nbsp; <strong>AGACHAR:</strong> ↓↓ &nbsp;|&nbsp; <strong>GOLPES (A):</strong> I (+ dirección)
     </div>
 
     <div id="touch-controls">
@@ -214,7 +214,7 @@
         <button class="action-btn backjump-btn" data-key="ShiftLeft">CORRER</button>
         <button class="action-btn backjump-btn" data-key="BackJump">◀◀</button>
         <button class="action-btn backjump-btn" data-key="CrouchHold">▼▼</button>
-        <button class="action-btn" data-key="AttackNow">GOLPE</button>
+        <button class="action-btn" data-key="AttackNow">A</button>
         <button class="action-btn" data-key="JumpNow">SALTAR</button>
       </div>
     </div>
@@ -273,12 +273,28 @@
       const SPRITE_DRAW_H_HD = 136;
       const SPRITE_FOOT_OFFSET_HD = Math.round(SPRITE_DRAW_H_HD * (SPRITE_BASELINE_Y / SPRITE_FRAME_H));
 
-      // Registro de personajes elegibles (todos siguen la misma plantilla 1536x1152)
+      // Registro de personajes elegibles (todos siguen la misma plantilla)
+      // Movimiento: 1536x1152 (8 cols x 6 rows, 192x192)
+      // Golpes (A / tecla I): 1024x1280 (4 cols x 5 rows, 256x256, línea de pies y=236)
+      //   Row 0: A (Golpe simple)
+      //   Row 1: A + Adelante (Golpe largo con guitarra)
+      //   Row 2: A + Atrás (Tacleada de espalda con guitarra)
+      //   Row 3: A + Abajo (Golpe bajo con onda de choque)
+      //   Row 4: A + Arriba (Salto + golpe vertical con guitarra)
+      const ATTACK_COLS = 4;
+      const ATTACK_FRAME_W = 256;
+      const ATTACK_FRAME_H = 256;
+      const ATTACK_BASELINE_Y = 236;
+      const ATTACK_DRAW_W_HD = Math.round(SPRITE_DRAW_W_HD * (ATTACK_FRAME_W / SPRITE_FRAME_W));
+      const ATTACK_DRAW_H_HD = Math.round(SPRITE_DRAW_H_HD * (ATTACK_FRAME_H / SPRITE_FRAME_H));
+      const ATTACK_FOOT_OFFSET_HD = Math.round(ATTACK_DRAW_H_HD * (ATTACK_BASELINE_Y / ATTACK_FRAME_H));
+
       const CHARACTERS = {
         samy: {
           id: 'samy',
           name: 'Samy',
-          sheet: 'assets/samy/samy_sheet.png'
+          sheet: 'assets/samy/samy_sheet.png',
+          attackSheet: 'assets/samy/samy_attacks_sheet.png'
         }
       };
       let currentCharacter = CHARACTERS.samy;
@@ -287,6 +303,11 @@
       let heroSpriteReady = false;
       heroSprite.onload = () => { heroSpriteReady = true; };
       heroSprite.src = currentCharacter.sheet;
+
+      const heroAttackSprite = new Image();
+      let heroAttackSpriteReady = false;
+      heroAttackSprite.onload = () => { heroAttackSpriteReady = true; };
+      heroAttackSprite.src = currentCharacter.attackSheet;
 
       // =========================================================
       // 2B. PLANTILLA ESTÁNDAR DE VEHÍCULOS (4 cols x 2 rows, 1536x448)
@@ -357,6 +378,11 @@
       function sfxDash() { playTone(520, 0.08, 'triangle', 0.08, 280); }
       function sfxLand() { playTone(130, 0.06, 'triangle', 0.08, 70); }
       function sfxAttack() { playTone(460, 0.07, 'triangle', 0.08, 170); }
+      function sfxGuitarChord() {
+        playTone(196, 0.14, 'sawtooth', 0.08, 146);
+        setTimeout(() => playTone(294, 0.12, 'triangle', 0.07, 220), 22);
+        setTimeout(() => playTone(392, 0.10, 'square', 0.05, 330), 42);
+      }
       function sfxHitCar(stage) {
         const base = 175 - stage * 22;
         playTone(base, 0.09, 'sawtooth', 0.11, 55);
@@ -502,7 +528,10 @@
         dashTimer: 0,      // frames restantes de esquive hacia adelante
         dashDir: 0,        // dirección del esquive
         attackTimer: 0,    // frames restantes de golpe con smear frame
+        attackDuration: 16,
         attackCooldown: 0,
+        attackRow: 0,      // 0: simple, 1: largo, 2: tacleada espalda, 3: bajo, 4: arriba vertical
+        attackHitApplied: false,
         pendingOppTap: 0,  // ventana breve (~115ms) para distinguir tap-tap (salto atrás) vs mantener (correr)
         pendingOppDir: 0,
         action: 'idle', // 'idle' | 'walk_fwd' | 'walk_back' | 'run_fwd' | 'run_back' | 'dash' | 'jump' | 'back_jump' | 'crouch' | 'attack'
@@ -527,7 +556,10 @@
         player.dashTimer = 0;
         player.dashDir = 0;
         player.attackTimer = 0;
+        player.attackDuration = 16;
         player.attackCooldown = 0;
+        player.attackRow = 0;
+        player.attackHitApplied = false;
         player.pendingOppTap = 0;
         player.pendingOppDir = 0;
         screenShake = 0;
@@ -652,27 +684,32 @@
         }
       }
 
-      function triggerAttack() {
-        if (player.attackCooldown > 0) return;
-        player.isCrouching = false;
-        player.attackTimer = 12;
-        player.attackCooldown = 16;
-        player.action = 'attack';
-        // Smear frame rápido de impulso (fila 2 frame 3 con estela)
-        player.animRow = 2;
-        player.animFrame = 3;
-        afterImages.push({
-          x: player.x, y: player.y, z: player.z,
-          row: 2, frame: 3, flip: player.facing < 0, life: 7, maxLife: 7
-        });
-        sfxAttack();
+      function applyAttackHitbox(attackType) {
+        let hitX = player.x + player.facing * 28;
+        let reachX = 24;
+        let reachY = 14;
+        let dir = player.facing;
 
-        // Revisar impacto contra autos cercanos (golpe lateral o desde el techo!)
-        const hitX = player.x + player.facing * 26;
+        if (attackType === 'attack_long') {
+          hitX = player.x + player.facing * 42;
+          reachX = 36;
+        } else if (attackType === 'attack_back') {
+          hitX = player.x - player.facing * 26;
+          reachX = 28;
+          dir = -player.facing;
+        } else if (attackType === 'attack_low') {
+          hitX = player.x;
+          reachX = 44;
+          reachY = 20;
+        } else if (attackType === 'attack_up') {
+          hitX = player.x + player.facing * 24;
+          reachX = 32;
+        }
+
         vehicles.forEach((car) => {
-          const onRoof = player.z >= car.roofZ - 6 && Math.abs(player.x - car.x) <= car.halfW + 10 && Math.abs(player.y - car.y) <= car.depth + 8;
-          const besideCar = Math.abs(hitX - car.x) <= car.halfW + 20 && Math.abs(player.y - car.y) <= car.depth + 12 && player.z < car.roofZ + 12;
-          if (onRoof || besideCar) {
+          const onRoof = player.z >= car.roofZ - 10 && Math.abs(player.x - car.x) <= car.halfW + 14 && Math.abs(player.y - car.y) <= car.depth + 10;
+          const hitCar = Math.abs(hitX - car.x) <= car.halfW + reachX && Math.abs(player.y - car.y) <= car.depth + reachY && player.z < car.roofZ + 28;
+          if (onRoof || hitCar) {
             if (car.mode === 'driving') {
               car.mode = 'parked';
               car.vx = 0;
@@ -680,24 +717,97 @@
             if (car.damageStage < 3) {
               car.damageStage++;
             }
-            const dir = onRoof ? player.facing : (car.x >= player.x ? 1 : -1);
+            const hitDir = onRoof ? dir : (car.x >= player.x ? 1 : -1);
             car.shakeTimer = 14;
             car.hitFlash = 6;
-            car.smearX = dir * 14;
-            screenShake = 6;
+            car.smearX = hitDir * 14;
+            screenShake = attackType === 'attack_low' || attackType === 'attack_up' ? 8 : 6;
             spawnCarDebris(
-              onRoof ? player.x : (car.x - dir * 24),
+              onRoof ? player.x : (car.x - hitDir * 24),
               car.y,
               onRoof ? car.roofZ : 14,
-              dir,
+              hitDir,
               car.damageStage
             );
             if (car.damageStage >= 2) {
-              spawnCarSmoke(car.x + car.facing * 24, car.y, 0, car.damageStage >= 3);
+              spawnCarSmoke(car.x + car.facing * 26, car.y, 0, car.damageStage >= 3);
             }
             sfxHitCar(car.damageStage);
           }
         });
+      }
+
+      function triggerAttack() {
+        if (player.attackCooldown > 0) return;
+        const holdRight = !!(keys['ArrowRight'] || keys['KeyD']);
+        const holdLeft = !!(keys['ArrowLeft'] || keys['KeyA']);
+        const holdUp = !!(keys['ArrowUp'] || keys['KeyW']);
+        const holdDown = !!(keys['ArrowDown'] || keys['KeyS']);
+
+        const holdFwd = (player.facing > 0 && holdRight) || (player.facing < 0 && holdLeft);
+        const holdBack = (player.facing > 0 && holdLeft) || (player.facing < 0 && holdRight);
+
+        player.isCrouching = false;
+        player.dashTimer = 0;
+        player.attackHitApplied = false;
+
+        if (holdUp) {
+          // A + Arriba: salta y da un golpe vertical de arriba hacia abajo con la guitarra
+          player.action = 'attack_up';
+          player.attackRow = 4;
+          player.attackDuration = 20;
+          player.attackTimer = 20;
+          player.attackCooldown = 22;
+          if (player.onGround) {
+            player.vz = 3.7;
+            player.onGround = false;
+          }
+          player.vx = player.facing * 1.1;
+          sfxJump();
+        } else if (holdDown) {
+          // A + Abajo: se agacha y toca la guitarra fuerte -> onda de choque corta hacia abajo
+          player.action = 'attack_low';
+          player.attackRow = 3;
+          player.attackDuration = 18;
+          player.attackTimer = 18;
+          player.attackCooldown = 20;
+          player.vx = 0;
+          player.vy = 0;
+          sfxGuitarChord();
+        } else if (holdBack) {
+          // A + Atrás: tacleada con la espalda golpeando con la guitarra
+          player.action = 'attack_back';
+          player.attackRow = 2;
+          player.attackDuration = 17;
+          player.attackTimer = 17;
+          player.attackCooldown = 19;
+          player.vx = -player.facing * 3.4;
+          player.vy = 0;
+          spawnDust(player.x + player.facing * 6, player.y, player.facing);
+          sfxDash();
+        } else if (holdFwd) {
+          // A + Adelante: golpe largo con la guitarra
+          player.action = 'attack_long';
+          player.attackRow = 1;
+          player.attackDuration = 18;
+          player.attackTimer = 18;
+          player.attackCooldown = 20;
+          player.vx = player.facing * 1.8;
+          player.vy = 0;
+          sfxAttack();
+        } else {
+          // A neutral: golpe simple rápido
+          player.action = 'attack_simple';
+          player.attackRow = 0;
+          player.attackDuration = 14;
+          player.attackTimer = 14;
+          player.attackCooldown = 16;
+          player.vx = player.facing * 0.8;
+          player.vy = 0;
+          sfxAttack();
+        }
+
+        player.animFrame = 0;
       }
 
       function handleHorizontalDoubleTap(dir) {
@@ -763,8 +873,8 @@
             return;
           }
 
-          // Golpear (Z / J / X) con smear frame
-          if (e.code === 'KeyZ' || e.code === 'KeyJ' || e.code === 'KeyX') {
+          // Golpes direccionales (Tecla I = botón A; también Z/J como alternativa)
+          if (e.code === 'KeyI' || e.code === 'KeyZ' || e.code === 'KeyJ') {
             triggerAttack();
             return;
           }
@@ -1505,7 +1615,11 @@
           case 'jump': return 'SALTAR ↑↑';
           case 'back_jump': return 'SALTO ATRÁS <<';
           case 'crouch': return 'AGACHARSE ↓↓';
-          case 'attack': return 'GOLPE ⚡';
+          case 'attack_simple': return 'GOLPE SIMPLE (A)';
+          case 'attack_long': return 'GOLPE LARGO (A+→)';
+          case 'attack_back': return 'TACLEADA ESPALDA (A+←)';
+          case 'attack_low': return 'GOLPE BAJO (A+↓)';
+          case 'attack_up': return 'GOLPE VERTICAL (A+↑)';
           default: return 'LISTA';
         }
       }
@@ -1641,14 +1755,18 @@
           }
 
           if (!player.onGround) {
-            // Si triggerBackJump se disparó arriba, continúa en la rama aérea
+            // Si triggerBackJump o attack_up se disparó, continúa en la rama aérea
           } else if (player.attackTimer > 0) {
-            // GOLPE RÁPIDO CON SMEAR FRAME
-            player.vx *= 0.65;
+            // GOLPES DIRECCIONALES CON SMEAR FRAMES (samy_attacks_sheet.png: 4 frames)
+            const elapsed = player.attackDuration - player.attackTimer;
+            const progress = elapsed / player.attackDuration;
+            player.animFrame = Math.min(3, Math.floor(progress * ATTACK_COLS));
+            player.vx *= 0.84;
             player.vy = 0;
-            player.action = 'attack';
-            player.animRow = 2;
-            player.animFrame = player.attackTimer > 6 ? 3 : 4;
+            if (!player.attackHitApplied && player.animFrame >= 1) {
+              player.attackHitApplied = true;
+              applyAttackHitbox(player.action);
+            }
           } else if (player.dashTimer > 0) {
             // ESQUIVE RÁPIDO HACIA ADELANTE (estilo Smash Bros con smear frames)
             player.dashTimer--;
@@ -1739,8 +1857,18 @@
             }
           }
         } else {
-          // EN EL AIRE (SALTAR ↑↑ o SALTO ATRÁS ←←)
-          if (player.action === 'jump') {
+          // EN EL AIRE (SALTAR ↑↑, SALTO ATRÁS ←← o GOLPE VERTICAL A+↑)
+          if (player.attackTimer > 0) {
+            const elapsed = player.attackDuration - player.attackTimer;
+            const progress = elapsed / player.attackDuration;
+            player.animFrame = Math.min(3, Math.floor(progress * ATTACK_COLS));
+            player.vx *= 0.94;
+            player.vy = 0;
+            if (!player.attackHitApplied && player.animFrame >= 1) {
+              player.attackHitApplied = true;
+              applyAttackHitbox(player.action);
+            }
+          } else if (player.action === 'jump') {
             const airSpeed = running ? 2.7 : 1.75;
             if (moveRight) { player.vx = airSpeed; player.facing = 1; }
             else if (moveLeft) { player.vx = -airSpeed; player.facing = -1; }
@@ -2055,13 +2183,19 @@
           ctx.restore();
         });
 
-        const srcX = player.animFrame * SPRITE_FRAME_W;
-        const srcY = player.animRow * SPRITE_FRAME_H;
-        const drawX = Math.floor(sx - SPRITE_DRAW_W_HD / 2);
-        const drawY = Math.floor(sy - SPRITE_FOOT_OFFSET_HD - zOffset - walkBounce);
+        const isAttacking = player.attackTimer > 0 && heroAttackSpriteReady;
+        const activeImg = isAttacking ? heroAttackSprite : heroSprite;
+        const frameW = isAttacking ? ATTACK_FRAME_W : SPRITE_FRAME_W;
+        const frameH = isAttacking ? ATTACK_FRAME_H : SPRITE_FRAME_H;
+        const drawW = isAttacking ? ATTACK_DRAW_W_HD : SPRITE_DRAW_W_HD;
+        const drawH = isAttacking ? ATTACK_DRAW_H_HD : SPRITE_DRAW_H_HD;
+        const footOff = isAttacking ? ATTACK_FOOT_OFFSET_HD : SPRITE_FOOT_OFFSET_HD;
 
-        // Las filas 5 (jump), 6 (back_jump) y 7 (crouch) están dibujadas mirando a la derecha;
-        // las volteamos automáticamente cuando player.facing === -1 para coherencia total!
+        const srcX = player.animFrame * frameW;
+        const srcY = (isAttacking ? player.attackRow : player.animRow) * frameH;
+        const drawX = Math.floor(sx - drawW / 2);
+        const drawY = Math.floor(sy - footOff - zOffset - walkBounce);
+
         const shouldFlip = (player.facing < 0);
 
         if (shouldFlip) {
@@ -2069,36 +2203,17 @@
           ctx.translate(sx, 0);
           ctx.scale(-1, 1);
           ctx.drawImage(
-            heroSprite,
-            srcX, srcY, SPRITE_FRAME_W, SPRITE_FRAME_H,
-            Math.floor(-SPRITE_DRAW_W_HD / 2), drawY, SPRITE_DRAW_W_HD, SPRITE_DRAW_H_HD
+            activeImg,
+            srcX, srcY, frameW, frameH,
+            Math.floor(-drawW / 2), drawY, drawW, drawH
           );
           ctx.restore();
         } else {
           ctx.drawImage(
-            heroSprite,
-            srcX, srcY, SPRITE_FRAME_W, SPRITE_FRAME_H,
-            drawX, drawY, SPRITE_DRAW_W_HD, SPRITE_DRAW_H_HD
+            activeImg,
+            srcX, srcY, frameW, frameH,
+            drawX, drawY, drawW, drawH
           );
-        }
-
-        // Smear Arc estilo anime/beat-'em-up durante el golpe para fluidez con pocos frames
-        if (player.attackTimer > 4) {
-          const t = (player.attackTimer - 4) / 8; // 1 -> 0
-          ctx.save();
-          ctx.translate(sx + player.facing * 26, sy - zOffset - 54);
-          if (player.facing < 0) ctx.scale(-1, 1);
-          ctx.strokeStyle = `rgba(255, 224, 92, ${(0.85 * t).toFixed(2)})`;
-          ctx.lineWidth = Math.max(3, Math.round(12 * t));
-          ctx.beginPath();
-          ctx.arc(-8, 0, 32, -Math.PI * 0.45, Math.PI * 0.35);
-          ctx.stroke();
-          ctx.strokeStyle = `rgba(255, 255, 255, ${(0.9 * t).toFixed(2)})`;
-          ctx.lineWidth = Math.max(2, Math.round(5 * t));
-          ctx.beginPath();
-          ctx.arc(-4, 0, 34, -Math.PI * 0.35, Math.PI * 0.25);
-          ctx.stroke();
-          ctx.restore();
         }
       }
 
@@ -2169,7 +2284,7 @@
         ctx.fillText('Unos tipos robaron el ukulele dorado para tu mamá.', NATIVE_W / 2 + 22, 102);
         ctx.fillText('Sal de La Deportiva, cruza los murales y recupéralo.', NATIVE_W / 2 + 22, 116);
         ctx.fillStyle = '#93c5fd';
-        ctx.fillText('←→↑↓ Mover | ←←/→→ Correr | ↑↑ Saltar | ↓↓ Agachar | Z/J Golpear', NATIVE_W / 2 + 20, 140);
+        ctx.fillText('←→↑↓ Mover | ←←/→→ Correr | ↑↑ Saltar | ↓↓ Agachar | I (A) Golpes', NATIVE_W / 2 + 20, 140);
 
         const bx = playButtonRect.x, by = playButtonRect.y, bw = playButtonRect.w, bh = playButtonRect.h;
         px(ctx, bx + 3, by + 3, bw, bh, '#090a12');

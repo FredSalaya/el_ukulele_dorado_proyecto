@@ -24,6 +24,17 @@ El primer personaje elegible es **Samy** (`assets/samy/samy_sheet.png`). Todos l
   - **Fila 4:** Salto hacia atrás / adelante (8 frames + *smear frames*)
   - **Fila 5:** Agacharse (8 frames)
 
+### Sprite Sheet de Golpes (Botón `A` / Tecla `I`)
+Cada personaje tiene un segundo sprite sheet de combate en su carpeta (`assets/samy/samy_attacks_sheet.png`):
+- **Resolución total:** `1024 × 1280 px` (PNG transparente)
+- **Cuadrícula:** **4 columnas × 5 filas** (`256 × 256 px` por celda, línea de pies en `y = 236`, *Startup → Smear Frame → Impacto → Recuperación*)
+- **Orden de filas:**
+  - **Fila 0 (`I` / `A`):** Golpe simple rápido
+  - **Fila 1 (`I` / `A` + Adelante):** Golpe largo con guitarra
+  - **Fila 2 (`I` / `A` + Atrás):** Tacleada con la espalda / guitarra
+  - **Fila 3 (`I` / `A` + Abajo):** Golpe bajo con onda de choque en el suelo
+  - **Fila 4 (`I` / `A` + Arriba):** Salto + golpe vertical de arriba hacia abajo con guitarra
+
 ## Plantilla estándar de Sprite Sheets (Vehículos)
 Los vehículos reutilizables (como el auto estacionado destructible y el tráfico en carretera) utilizan una plantilla PNG transparente en `assets/vehicles/`:
 
