@@ -35,6 +35,23 @@ Cada personaje tiene un segundo sprite sheet de combate en su carpeta (`assets/s
   - **Fila 3 (`I` / `A` + Abajo):** Golpe bajo con onda de choque en el suelo
   - **Fila 4 (`I` / `A` + Arriba):** Salto + golpe vertical de arriba hacia abajo con guitarra
 
+### Sprite Sheet de Colisiones y Daño (`assets/samy/samy_hurt_sheet.png`)
+- **Resolución total:** `1024 × 1024 px` (4×4, `256 × 256 px` por celda, pies en `y = 236`)
+- **Orden de filas:**
+  - **Fila 0:** Daño en zona superior (cabeza/torso)
+  - **Fila 1:** Daño en zona inferior (piernas/golpe bajo)
+  - **Fila 2:** Atropellada / lanzada volando con *smear* hasta caer acostada boca arriba
+  - **Fila 3:** Levantándose del suelo
+
+## Plantilla estándar de Enemigos NPC (Chakal)
+Los enemigos siguen la misma escala y alineación que Samy en su carpeta (`assets/chakal/`):
+- **Movimiento (`assets/chakal/chakal_sheet.png`):** `1536 × 1152 px` (8×6, `192 × 192 px` por celda, pies en `y = 180`).
+- **Combate y daño (`assets/chakal/chakal_attacks_sheet.png`):** `1024 × 1024 px` (4×4, `256 × 256 px` por celda, pies en `y = 236`):
+  - **Fila 0:** Puñetazo callejero con *smear*
+  - **Fila 1:** Patada fuerte con *smear*
+  - **Fila 2:** Recibiendo golpe (*hitstun*)
+  - **Fila 3:** Derribado / KO en el suelo
+
 ## Plantilla estándar de Sprite Sheets (Vehículos)
 Los vehículos reutilizables (como el auto estacionado destructible y el tráfico en carretera) utilizan una plantilla PNG transparente en `assets/vehicles/`:
 
