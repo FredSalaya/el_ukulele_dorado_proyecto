@@ -43,6 +43,15 @@ Cada personaje tiene un segundo sprite sheet de combate en su carpeta (`assets/s
   - **Fila 2:** Atropellada / lanzada volando con *smear* hasta caer acostada boca arriba
   - **Fila 3:** Levantándose del suelo
 
+### Segundo personaje elegible: Henry (`assets/Henry/`)
+Henry (especialidad: **Trompeta & Cocina**) usa exactamente la misma plantilla estándar (`henry_sheet.png`, `henry_attacks_sheet.png`, `henry_hurt_sheet.png`) y se puede elegir desde el menú principal con clic o con `← / →`:
+- **Fila 0 (`I` / `A`):** Puño simple rápido
+- **Fila 1 (`I` / `A` + Adelante):** Toca la trompeta y genera una pequeña **ráfaga de aire** de mayor alcance y empuje
+- **Fila 2 (`I` / `A` + Atrás):** **¡Firmes ya! (Defensa militar)** — no golpea; bloquea ataques enemigos sin recibir daño
+- **Fila 3 (`I` / `A` + Abajo):** Patada baja rápida
+- **Fila 4 (`I` / `A` + Arriba):** Salta y **arroja la trompeta en diagonal hacia abajo** como proyectil
+- **Al ser atropellado o lanzado:** Suelta su trompeta al caer (animación + objeto físico rebotando en el suelo)
+
 ## Plantilla estándar de Enemigos NPC (Chakal)
 Los enemigos siguen la misma escala y alineación que Samy en su carpeta (`assets/chakal/`):
 - **Movimiento (`assets/chakal/chakal_sheet.png`):** `1536 × 1152 px` (8×6, `192 × 192 px` por celda, pies en `y = 180`).

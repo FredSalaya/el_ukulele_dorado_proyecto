@@ -389,11 +389,31 @@
         samy: {
           id: 'samy',
           name: 'Samy',
+          specialty: 'Ukulele & Guitarra',
+          accent: '#ffd147',
+          koText: '¡SAMY NOQUEADA!',
+          idleLabel: 'LISTA',
+          knockdownLabel: '¡ATROPELLADA!',
+          koLabel: 'NOQUEADA',
           sheet: 'assets/samy/samy_sheet.png',
           attackSheet: 'assets/samy/samy_attacks_sheet.png',
           hurtSheet: 'assets/samy/samy_hurt_sheet.png'
+        },
+        henry: {
+          id: 'henry',
+          name: 'Henry',
+          specialty: 'Trompeta & Cocina',
+          accent: '#4ade80',
+          koText: '¡HENRY NOQUEADO!',
+          idleLabel: 'LISTO',
+          knockdownLabel: '¡ATROPELLADO!',
+          koLabel: 'NOQUEADO',
+          sheet: 'assets/Henry/henry_sheet.png',
+          attackSheet: 'assets/Henry/henry_attacks_sheet.png',
+          hurtSheet: 'assets/Henry/henry_hurt_sheet.png'
         }
       };
+      const CHARACTER_LIST = [CHARACTERS.samy, CHARACTERS.henry];
       let currentCharacter = CHARACTERS.samy;
 
       // =========================================================
@@ -449,14 +469,33 @@
       // Seguro de tiempo máximo (si algún archivo tardara demasiado no se bloquea la pantalla)
       setTimeout(() => { if (!loadingFinished) finishLoadingScreen(); }, 6000);
 
-      let heroSpriteReady = false;
-      const heroSprite = loadManagedSprite(currentCharacter.sheet, 'Samy (Movimiento)', () => { heroSpriteReady = true; });
+      // Precargar todos los sprite sheets de cada personaje jugable (Samy y Henry)
+      const CHAR_SPRITES = {};
+      CHARACTER_LIST.forEach((ch) => {
+        const entry = {
+          moveReady: false,
+          attackReady: false,
+          hurtReady: false,
+          move: null,
+          attack: null,
+          hurt: null
+        };
+        entry.move = loadManagedSprite(ch.sheet, `${ch.name} (Movimiento)`, () => { entry.moveReady = true; });
+        entry.attack = loadManagedSprite(ch.attackSheet, `${ch.name} (Golpes)`, () => { entry.attackReady = true; });
+        entry.hurt = loadManagedSprite(ch.hurtSheet, `${ch.name} (Colisiones)`, () => { entry.hurtReady = true; });
+        CHAR_SPRITES[ch.id] = entry;
+      });
 
-      let heroAttackSpriteReady = false;
-      const heroAttackSprite = loadManagedSprite(currentCharacter.attackSheet, 'Samy (Golpes)', () => { heroAttackSpriteReady = true; });
+      function getHeroSprites() {
+        return CHAR_SPRITES[currentCharacter.id];
+      }
 
-      let heroHurtSpriteReady = false;
-      const heroHurtSprite = loadManagedSprite(currentCharacter.hurtSheet, 'Samy (Colisiones)', () => { heroHurtSpriteReady = true; });
+      function selectCharacter(id) {
+        if (CHARACTERS[id] && currentCharacter.id !== id) {
+          currentCharacter = CHARACTERS[id];
+          sfxSelect();
+        }
+      }
 
       // =========================================================
       // 2B. PLANTILLA ESTÁNDAR DE VEHÍCULOS (4 cols x 2 rows, 1536x448)
@@ -560,6 +599,24 @@
         playTone(523, 0.09, 'square', 0.07);
         setTimeout(() => playTone(784, 0.16, 'square', 0.08), 90);
       }
+      function sfxSelect() {
+        playTone(587, 0.06, 'square', 0.07, 740);
+      }
+      function sfxTrumpetBlast() {
+        // Fanfarria metálica corta + ráfaga de aire de la trompeta de Henry
+        playTone(466, 0.11, 'sawtooth', 0.09, 587);
+        setTimeout(() => playTone(587, 0.14, 'sawtooth', 0.08, 698), 45);
+        setTimeout(() => playTone(220, 0.10, 'triangle', 0.06, 110), 65);
+      }
+      function sfxTrumpetThrow() {
+        playTone(520, 0.08, 'triangle', 0.08, 280);
+        setTimeout(() => playTone(660, 0.07, 'sine', 0.07, 360), 40);
+      }
+      function sfxBlock() {
+        // Bloqueo metálico firme (Defensa Militar "¡Firmes ya!")
+        playTone(680, 0.06, 'square', 0.09, 420);
+        setTimeout(() => playTone(920, 0.08, 'triangle', 0.08, 720), 28);
+      }
 
       btnMute.addEventListener('click', () => {
         initAudio();
@@ -578,9 +635,19 @@
       let zoneBannerTimer = 0;
       let zoneBannerText = '';
 
-      const playButtonRect = { x: 175, y: 178, w: 130, h: 34 };
+      const playButtonRect = { x: 175, y: 222, w: 130, h: 32 };
+      const charCardRects = [
+        { id: 'samy', x: 76, y: 122, w: 154, h: 90 },
+        { id: 'henry', x: 250, y: 122, w: 154, h: 90 }
+      ];
       let playBtnHover = false;
+      let hoveredCharId = null;
       const keys = {};
+
+      // Proyectiles, ráfagas de aire de trompeta y objetos soltados (trompeta de Henry)
+      const projectiles = [];
+      const windPuffs = [];
+      const droppedProps = [];
 
       // Detección de doble toque (↑↑ saltar, ↓↓ agacharse, ←← salto atrás)
       const DOUBLE_TAP_MS = 280;
@@ -791,11 +858,13 @@
         attackTimer: 0,    // frames restantes de golpe con smear frame
         attackDuration: 16,
         attackCooldown: 0,
-        attackRow: 0,      // 0: simple, 1: largo, 2: tacleada espalda, 3: bajo, 4: arriba vertical
+        attackRow: 0,      // 0: simple, 1: largo, 2: espalda/defensa, 3: bajo, 4: aéreo
         attackHitApplied: false,
+        guardTimer: 0,     // defensa militar de Henry ("¡Firmes ya!")
+        blockFlash: 0,     // destello al bloquear un ataque
         pendingOppTap: 0,  // ventana breve (~115ms) para distinguir tap-tap (salto atrás) vs mantener (correr)
         pendingOppDir: 0,
-        action: 'idle', // 'idle' | 'walk_fwd' | 'walk_back' | 'run_fwd' | 'run_back' | 'dash' | 'jump' | 'back_jump' | 'crouch' | 'attack_*' | 'hurt' | 'ko'
+        action: 'idle', // 'idle' | 'walk_fwd' | 'walk_back' | 'run_fwd' | 'run_back' | 'dash' | 'jump' | 'back_jump' | 'crouch' | 'attack_*' | 'guard' | 'hurt' | 'ko'
         animRow: 0,
         animFrame: 0,
         animTimer: 0,
@@ -829,12 +898,17 @@
         player.attackCooldown = 0;
         player.attackRow = 0;
         player.attackHitApplied = false;
+        player.guardTimer = 0;
+        player.blockFlash = 0;
         player.pendingOppTap = 0;
         player.pendingOppDir = 0;
         screenShake = 0;
         resetVehicles();
         resetEnemies();
         afterImages.length = 0;
+        projectiles.length = 0;
+        windPuffs.length = 0;
+        droppedProps.length = 0;
         player.action = 'idle';
         player.animRow = 0;
         player.animFrame = 0;
@@ -844,6 +918,60 @@
         cameraX = 0;
         lastZoneIndex = 0;
         showZoneBanner('ZONA 1: LA DEPORTIVA');
+      }
+
+      // Ráfaga de aire corta que genera la trompeta de Henry (A + Adelante)
+      function spawnTrumpetWind(x, y, z, dir) {
+        for (let i = 0; i < 4; i++) {
+          windPuffs.push({
+            x: x + dir * (16 + i * 7),
+            y: y + (Math.random() - 0.5) * 4,
+            z: z + 24 + (Math.random() - 0.5) * 6,
+            vx: dir * (3.2 + i * 0.55),
+            vy: 0,
+            radius: 5 + i * 2.5,
+            dir,
+            life: 16 + i * 2,
+            maxLife: 16 + i * 2
+          });
+        }
+      }
+
+      // Trompeta arrojada en diagonal hacia abajo desde el aire (Henry A + Arriba)
+      function spawnTrumpetProjectile(x, y, z, dir) {
+        projectiles.push({
+          type: 'trumpet',
+          x: x + dir * 14,
+          y,
+          z: Math.max(20, z + 26),
+          vx: dir * 4.5,
+          vy: 0,
+          vz: -2.9,
+          dir,
+          rot: dir > 0 ? 0.55 : -0.55,
+          bounced: false,
+          hitIds: new Set(),
+          life: 44,
+          maxLife: 44
+        });
+      }
+
+      // Trompeta que Henry suelta al ser atropellado o lanzado
+      function spawnDroppedTrumpet(x, y, z, dir) {
+        droppedProps.push({
+          type: 'trumpet',
+          x,
+          y: y + 2,
+          z: Math.max(14, z),
+          vx: dir * (1.8 + Math.random() * 1.1),
+          vy: (Math.random() - 0.5) * 0.6,
+          vz: 3.1 + Math.random() * 0.9,
+          rot: 0,
+          vrot: dir * 0.28,
+          bounces: 0,
+          life: 150,
+          maxLife: 150
+        });
       }
 
       function showZoneBanner(text) {
@@ -955,22 +1083,51 @@
       }
 
       function applyAttackHitbox(attackType) {
+        const isHenry = currentCharacter.id === 'henry';
+
+        // Defensa militar de Henry (Row 2): NO es golpe, es postura defensiva ("¡Firmes ya!")
+        if (isHenry && attackType === 'guard') {
+          return;
+        }
+
+        // Golpe aéreo de Henry (Row 4): arroja su trompeta en diagonal hacia abajo desde el aire
+        if (isHenry && attackType === 'attack_up') {
+          spawnTrumpetProjectile(player.x, player.y, player.z, player.facing);
+          sfxTrumpetThrow();
+          return;
+        }
+
         let hitX = player.x + player.facing * 28;
         let reachX = 24;
         let reachY = 14;
         let dir = player.facing;
 
         if (attackType === 'attack_long') {
-          hitX = player.x + player.facing * 42;
-          reachX = 36;
+          if (isHenry) {
+            // Henry: toca la trompeta y genera una pequeña ráfaga de aire con mayor alcance y empuje
+            hitX = player.x + player.facing * 52;
+            reachX = 48;
+            reachY = 18;
+            spawnTrumpetWind(player.x, player.y, player.z, player.facing);
+          } else {
+            hitX = player.x + player.facing * 42;
+            reachX = 36;
+          }
         } else if (attackType === 'attack_back') {
           hitX = player.x - player.facing * 26;
           reachX = 28;
           dir = -player.facing;
         } else if (attackType === 'attack_low') {
-          hitX = player.x;
-          reachX = 44;
-          reachY = 20;
+          if (isHenry) {
+            // Henry: patada baja hacia adelante
+            hitX = player.x + player.facing * 28;
+            reachX = 28;
+            reachY = 15;
+          } else {
+            hitX = player.x;
+            reachX = 44;
+            reachY = 20;
+          }
         } else if (attackType === 'attack_up') {
           hitX = player.x + player.facing * 24;
           reachX = 32;
@@ -1007,7 +1164,11 @@
         });
 
         // Impacto contra enemigos NPC (Chakal) usando las 2 zonas de colisión (superior e inferior)
-        const dmgMap = {
+        const dmgMap = isHenry ? {
+          attack_simple: { dmg: 14, kbX: 2.3, kbZ: 0.0, targetZone: 'upper', zMin: player.z + 20, zMax: player.z + 48 },
+          attack_long: { dmg: 18, kbX: 5.4, kbZ: 1.0, targetZone: 'both', zMin: player.z + 10, zMax: player.z + 48 },
+          attack_low: { dmg: 20, kbX: 2.8, kbZ: 1.5, targetZone: 'lower', zMin: player.z, zMax: player.z + 22 }
+        } : {
           attack_simple: { dmg: 14, kbX: 2.2, kbZ: 0.0, targetZone: 'upper', zMin: player.z + 20, zMax: player.z + 48 },
           attack_long: { dmg: 22, kbX: 3.6, kbZ: 0.6, targetZone: 'both', zMin: player.z + 12, zMax: player.z + 48 },
           attack_back: { dmg: 20, kbX: 3.8, kbZ: 0.8, targetZone: 'both', zMin: player.z + 14, zMax: player.z + 48 },
@@ -1064,107 +1225,144 @@
 
       function damagePlayer(dmg, knockDir, hitZone = 'upper') {
         if (player.invulnTimer > 0 || player.hp <= 0 || player.dashTimer > 0 || player.knockdownState) return;
-          player.hp = Math.max(0, player.hp - dmg);
-          player.hurtTimer = 14;
-          player.invulnTimer = 34;
-          player.hitFlash = 8;
-          player.attackTimer = 0;
-          player.isCrouching = false;
-          player.sprintDir = 0;
-          player.vx = knockDir * 3.0;
-          player.vy = 0;
-          screenShake = 6;
-          spawnCarDebris(player.x, player.y, player.z + 20, knockDir, 1);
 
-          if (player.hp <= 0) {
-            // KO: sale volando y cae acostada (Fila 2 de samy_hurt_sheet.png)
-            player.action = 'ko';
-            player.vz = 3.2;
-            player.facing = -knockDir;
-            player.knockdownState = 'flying';
-            player.hurtRow = 2;
-            player.hurtDuration = 20;
-            player.hurtTimer = 20;
-            player.vx = knockDir * 4.2;
-            player.vz = 4.2;
-            player.onGround = false;
-            sfxKO();
-          } else {
-            // Daño superior (Fila 0) o daño inferior (Fila 1)
-            player.action = 'hurt';
-            player.hurtRow = hitZone === 'lower' ? 1 : 0;
-            player.hurtDuration = 16;
-            player.hurtTimer = 16;
-            player.vx = knockDir * 3.0;
-            sfxHitEnemy();
-          }
+        // Defensa militar activa de Henry ("¡Firmes ya!"): bloquea el golpe sin recibir daño
+        if (player.guardTimer > 0) {
+          player.blockFlash = 14;
+          player.invulnTimer = 12;
+          player.vx = knockDir * 1.1;
+          screenShake = 3;
+          spawnCarDebris(player.x + player.facing * 8, player.y, player.z + 24, -knockDir, 0);
+          sfxBlock();
+          return;
         }
 
-        function launchPlayerByCar(car) {
-          if (player.invulnTimer > 0 || player.hp <= 0 || player.dashTimer > 0 || player.knockdownState) return;
-          const launchDir = car.vx !== 0 ? Math.sign(car.vx) : car.facing;
-          player.hp = Math.max(0, player.hp - 22);
-          player.facing = -launchDir; // mira hacia el auto mientras vuela de espaldas
+        player.hp = Math.max(0, player.hp - dmg);
+        player.hurtTimer = 14;
+        player.invulnTimer = 34;
+        player.hitFlash = 8;
+        player.attackTimer = 0;
+        player.guardTimer = 0;
+        player.isCrouching = false;
+        player.sprintDir = 0;
+        player.vx = knockDir * 3.0;
+        player.vy = 0;
+        screenShake = 6;
+        spawnCarDebris(player.x, player.y, player.z + 20, knockDir, 1);
+
+        if (player.hp <= 0) {
+          // KO: sale volando y cae acostado/a (Fila 2 de hurt sheet)
+          player.action = 'ko';
+          player.facing = -knockDir;
           player.knockdownState = 'flying';
           player.hurtRow = 2;
-          player.hurtDuration = 24;
-          player.hurtTimer = 24;
-          player.invulnTimer = 85; // invulnerable mientras vuela, cae y se levanta
-          player.hitFlash = 10;
-          player.attackTimer = 0;
-          player.isCrouching = false;
-          player.sprintDir = 0;
-          player.action = player.hp <= 0 ? 'ko' : 'knockdown';
-          player.vx = launchDir * 5.2;
-          player.vy = -0.6; // ligero empujón hacia la banqueta
-          player.vz = 4.6;
+          player.hurtDuration = 20;
+          player.hurtTimer = 20;
+          player.vx = knockDir * 4.2;
+          player.vz = 4.2;
           player.onGround = false;
-          screenShake = 9;
-          spawnCarDebris(player.x, player.y, 16, launchDir, 2);
-          spawnDust(player.x, player.y, launchDir);
-          sfxHitCar(2);
-          if (player.hp <= 0) sfxKO();
+          if (currentCharacter.id === 'henry') {
+            spawnDroppedTrumpet(player.x, player.y, player.z + 22, -knockDir);
+          }
+          sfxKO();
+        } else {
+          // Daño superior (Fila 0) o daño inferior (Fila 1)
+          player.action = 'hurt';
+          player.hurtRow = hitZone === 'lower' ? 1 : 0;
+          player.hurtDuration = 16;
+          player.hurtTimer = 16;
+          player.vx = knockDir * 3.0;
+          sfxHitEnemy();
         }
+      }
 
-        function triggerAttack() {
-          if (player.attackCooldown > 0 || player.hurtTimer > 0 || player.knockdownState || player.hp <= 0) return;
-          const holdRight = !!(keys['ArrowRight'] || keys['KeyD']);
-          const holdLeft = !!(keys['ArrowLeft'] || keys['KeyA']);
-          const holdUp = !!(keys['ArrowUp'] || keys['KeyW']);
-          const holdDown = !!(keys['ArrowDown'] || keys['KeyS']);
+      function launchPlayerByCar(car) {
+        if (player.invulnTimer > 0 || player.hp <= 0 || player.dashTimer > 0 || player.knockdownState) return;
+        const launchDir = car.vx !== 0 ? Math.sign(car.vx) : car.facing;
+        player.hp = Math.max(0, player.hp - 22);
+        player.facing = -launchDir; // mira hacia el auto mientras vuela de espaldas
+        player.knockdownState = 'flying';
+        player.hurtRow = 2;
+        player.hurtDuration = 24;
+        player.hurtTimer = 24;
+        player.invulnTimer = 85; // invulnerable mientras vuela, cae y se levanta
+        player.hitFlash = 10;
+        player.attackTimer = 0;
+        player.guardTimer = 0;
+        player.isCrouching = false;
+        player.sprintDir = 0;
+        player.action = player.hp <= 0 ? 'ko' : 'knockdown';
+        player.vx = launchDir * 5.2;
+        player.vy = -0.6; // ligero empujón hacia la banqueta
+        player.vz = 4.6;
+        player.onGround = false;
+        screenShake = 9;
+        spawnCarDebris(player.x, player.y, 16, launchDir, 2);
+        spawnDust(player.x, player.y, launchDir);
+        if (currentCharacter.id === 'henry') {
+          // Al ser atropellado o lanzado, Henry suelta su trompeta
+          spawnDroppedTrumpet(player.x, player.y, 24, -launchDir);
+        }
+        sfxHitCar(2);
+        if (player.hp <= 0) sfxKO();
+      }
 
-          const holdFwd = (player.facing > 0 && holdRight) || (player.facing < 0 && holdLeft);
-          const holdBack = (player.facing > 0 && holdLeft) || (player.facing < 0 && holdRight);
+      function triggerAttack() {
+        if (player.attackCooldown > 0 || player.hurtTimer > 0 || player.knockdownState || player.hp <= 0) return;
+        const isHenry = currentCharacter.id === 'henry';
+        const holdRight = !!(keys['ArrowRight'] || keys['KeyD']);
+        const holdLeft = !!(keys['ArrowLeft'] || keys['KeyA']);
+        const holdUp = !!(keys['ArrowUp'] || keys['KeyW']);
+        const holdDown = !!(keys['ArrowDown'] || keys['KeyS']);
 
-          player.isCrouching = false;
-          player.dashTimer = 0;
-          player.attackHitApplied = false;
+        const holdFwd = (player.facing > 0 && holdRight) || (player.facing < 0 && holdLeft);
+        const holdBack = (player.facing > 0 && holdLeft) || (player.facing < 0 && holdRight);
 
-          if (holdUp) {
-            // A + Arriba: salta y da un golpe vertical de arriba hacia abajo con la guitarra
-            player.action = 'attack_up';
-            player.attackRow = 4;
-            player.attackDuration = 20;
-            player.attackTimer = 20;
+        player.isCrouching = false;
+        player.dashTimer = 0;
+        player.guardTimer = 0;
+        player.attackHitApplied = false;
+
+        if (holdUp) {
+          // A + Arriba:
+          // Samy: salta y da golpe vertical con guitarra | Henry: salta y arroja trompeta diagonal hacia abajo
+          player.action = 'attack_up';
+          player.attackRow = 4;
+          player.attackDuration = 22;
+          player.attackTimer = 22;
+          player.attackCooldown = 24;
+          if (player.onGround) {
+            player.vz = isHenry ? 4.0 : 3.7;
+            player.onGround = false;
+          }
+          player.vx = player.facing * 1.1;
+          sfxJump();
+        } else if (holdDown) {
+          // A + Abajo:
+          // Samy: onda de choque con guitarra | Henry: patada baja rápida
+          player.action = 'attack_low';
+          player.attackRow = 3;
+          player.attackDuration = isHenry ? 16 : 18;
+          player.attackTimer = player.attackDuration;
+          player.attackCooldown = isHenry ? 18 : 20;
+          player.vx = isHenry ? player.facing * 1.2 : 0;
+          player.vy = 0;
+          if (isHenry) sfxAttack();
+          else sfxGuitarChord();
+        } else if (holdBack) {
+          // A + Atrás:
+          // Samy: tacleada con espalda | Henry: ¡Firmes ya! (Defensa militar, bloquea ataques)
+          if (isHenry) {
+            player.action = 'guard';
+            player.attackRow = 2;
+            player.attackDuration = 24;
+            player.attackTimer = 24;
+            player.guardTimer = 24;
             player.attackCooldown = 22;
-            if (player.onGround) {
-              player.vz = 3.7;
-              player.onGround = false;
-            }
-            player.vx = player.facing * 1.1;
-            sfxJump();
-          } else if (holdDown) {
-            // A + Abajo: se agacha y toca la guitarra fuerte -> onda de choque corta hacia abajo
-            player.action = 'attack_low';
-            player.attackRow = 3;
-            player.attackDuration = 18;
-            player.attackTimer = 18;
-            player.attackCooldown = 20;
             player.vx = 0;
             player.vy = 0;
-            sfxGuitarChord();
-          } else if (holdBack) {
-            // A + Atrás: tacleada con la espalda golpeando con la guitarra
+            sfxBlock();
+          } else {
             player.action = 'attack_back';
             player.attackRow = 2;
             player.attackDuration = 17;
@@ -1174,30 +1372,33 @@
             player.vy = 0;
             spawnDust(player.x + player.facing * 6, player.y, player.facing);
             sfxDash();
-          } else if (holdFwd) {
-            // A + Adelante: golpe largo con la guitarra
-            player.action = 'attack_long';
-            player.attackRow = 1;
-            player.attackDuration = 18;
-            player.attackTimer = 18;
-            player.attackCooldown = 20;
-            player.vx = player.facing * 1.8;
-            player.vy = 0;
-            sfxAttack();
-          } else {
-            // A neutral: golpe simple rápido
-            player.action = 'attack_simple';
-            player.attackRow = 0;
-            player.attackDuration = 14;
-            player.attackTimer = 14;
-            player.attackCooldown = 16;
-            player.vx = player.facing * 0.8;
-            player.vy = 0;
-            sfxAttack();
           }
-
-          player.animFrame = 0;
+        } else if (holdFwd) {
+          // A + Adelante:
+          // Samy: golpe largo con guitarra | Henry: toca la trompeta y lanza ráfaga de aire
+          player.action = 'attack_long';
+          player.attackRow = 1;
+          player.attackDuration = isHenry ? 20 : 18;
+          player.attackTimer = player.attackDuration;
+          player.attackCooldown = isHenry ? 22 : 20;
+          player.vx = isHenry ? player.facing * 0.6 : player.facing * 1.8;
+          player.vy = 0;
+          if (isHenry) sfxTrumpetBlast();
+          else sfxAttack();
+        } else {
+          // A neutral: puño / golpe simple rápido
+          player.action = 'attack_simple';
+          player.attackRow = 0;
+          player.attackDuration = 14;
+          player.attackTimer = 14;
+          player.attackCooldown = 16;
+          player.vx = player.facing * 0.8;
+          player.vy = 0;
+          sfxAttack();
         }
+
+        player.animFrame = 0;
+      }
 
         function handleHorizontalDoubleTap(dir) {
           if (!player.onGround) return;
@@ -1220,9 +1421,21 @@
           const wasDown = !!keys[e.code];
           keys[e.code] = true;
 
-          if (gameState === STATE.MENU && (e.code === 'Enter' || e.code === 'Space')) {
-            startGame();
-            return;
+          if (gameState === STATE.MENU) {
+            if (!wasDown && (e.code === 'ArrowLeft' || e.code === 'KeyA')) {
+              initAudio();
+              selectCharacter('samy');
+              return;
+            }
+            if (!wasDown && (e.code === 'ArrowRight' || e.code === 'KeyD')) {
+              initAudio();
+              selectCharacter('henry');
+              return;
+            }
+            if (e.code === 'Enter' || e.code === 'Space') {
+              startGame();
+              return;
+            }
           }
 
           if (gameState === STATE.PLAYING && !wasDown) {
@@ -1329,13 +1542,26 @@
           playBtnHover =
             pos.x >= playButtonRect.x && pos.x <= playButtonRect.x + playButtonRect.w &&
             pos.y >= playButtonRect.y && pos.y <= playButtonRect.y + playButtonRect.h;
-          canvas.style.cursor = playBtnHover ? 'pointer' : 'default';
+          hoveredCharId = null;
+          for (const card of charCardRects) {
+            if (pos.x >= card.x && pos.x <= card.x + card.w && pos.y >= card.y && pos.y <= card.y + card.h) {
+              hoveredCharId = card.id;
+              break;
+            }
+          }
+          canvas.style.cursor = (playBtnHover || hoveredCharId) ? 'pointer' : 'default';
         });
 
         canvas.addEventListener('click', (e) => {
           initAudio();
           if (gameState !== STATE.MENU) return;
           const pos = getCanvasCoords(e.clientX, e.clientY);
+          for (const card of charCardRects) {
+            if (pos.x >= card.x && pos.x <= card.x + card.w && pos.y >= card.y && pos.y <= card.y + card.h) {
+              selectCharacter(card.id);
+              return;
+            }
+          }
           if (
             pos.x >= playButtonRect.x && pos.x <= playButtonRect.x + playButtonRect.w &&
             pos.y >= playButtonRect.y && pos.y <= playButtonRect.y + playButtonRect.h
@@ -2011,6 +2237,7 @@
         }
 
         function getActionLabel() {
+          const isHenry = currentCharacter.id === 'henry';
           switch (player.action) {
             case 'walk_fwd': return 'CAMINAR →';
             case 'walk_back': return 'ATRÁS ←';
@@ -2020,16 +2247,17 @@
             case 'jump': return 'SALTAR ↑↑';
             case 'back_jump': return 'SALTO ATRÁS <<';
             case 'crouch': return 'AGACHARSE ↓↓';
-            case 'attack_simple': return 'GOLPE SIMPLE (A)';
-            case 'attack_long': return 'GOLPE LARGO (A+→)';
+            case 'attack_simple': return isHenry ? 'PUÑO SIMPLE (A)' : 'GOLPE SIMPLE (A)';
+            case 'attack_long': return isHenry ? 'RÁFAGA TROMPETA (A+→)' : 'GOLPE LARGO (A+→)';
             case 'attack_back': return 'TACLEADA ESPALDA (A+←)';
-            case 'attack_low': return 'GOLPE BAJO (A+↓)';
-            case 'attack_up': return 'GOLPE VERTICAL (A+↑)';
+            case 'guard': return '¡FIRMES YA! DEFENSA (A+←)';
+            case 'attack_low': return isHenry ? 'PATADA BAJA (A+↓)' : 'GOLPE BAJO (A+↓)';
+            case 'attack_up': return isHenry ? 'LANZAR TROMPETA (A+↑)' : 'GOLPE VERTICAL (A+↑)';
             case 'hurt': return '¡DAÑO!';
-            case 'knockdown': return '¡ATROPELLADA!';
+            case 'knockdown': return currentCharacter.knockdownLabel || '¡ATROPELLADA!';
             case 'getup': return 'LEVANTÁNDOSE';
-            case 'ko': return 'NOQUEADA';
-            default: return 'LISTA';
+            case 'ko': return currentCharacter.koLabel || 'NOQUEADA';
+            default: return currentCharacter.idleLabel || 'LISTA';
           }
         }
 
@@ -2066,6 +2294,138 @@
           }
 
           if (screenShake > 0) screenShake--;
+          if (player.guardTimer > 0) player.guardTimer--;
+          if (player.blockFlash > 0) player.blockFlash--;
+
+          // Actualizar ráfagas de aire de la trompeta de Henry
+          for (let i = windPuffs.length - 1; i >= 0; i--) {
+            const w = windPuffs[i];
+            w.x += w.vx;
+            w.y += w.vy;
+            w.radius += 0.45;
+            w.vx *= 0.94;
+            w.life--;
+            if (w.life <= 0) windPuffs.splice(i, 1);
+          }
+
+          // Actualizar proyectiles (trompeta lanzada en diagonal hacia abajo por Henry)
+          for (let i = projectiles.length - 1; i >= 0; i--) {
+            const pr = projectiles[i];
+            pr.x += pr.vx;
+            pr.y += pr.vy;
+            pr.z += pr.vz;
+            pr.rot += pr.dir * 0.34;
+            pr.life--;
+
+            // Colisión contra enemigos Chakal
+            if (!pr.bounced) {
+              enemies.forEach((en, idx) => {
+                if (en.state === 'ko' || pr.hitIds.has(idx)) return;
+                if (Math.abs(pr.x - en.x) <= 22 && Math.abs(pr.y - en.y) <= 18 && pr.z <= en.z + 52) {
+                  pr.hitIds.add(idx);
+                  en.hp = Math.max(0, en.hp - 25);
+                  en.hitFlash = 8;
+                  const pushDir = pr.dir;
+                  en.facing = -pushDir;
+                  screenShake = 7;
+                  spawnCarDebris(en.x, en.y, en.z + 20, pushDir, 1);
+                  if (en.hp <= 0) {
+                    en.state = 'ko';
+                    en.useCombatSheet = true;
+                    en.animRow = 3;
+                    en.animFrame = 0;
+                    en.stateDuration = 28;
+                    en.stateTimer = 28;
+                    en.vx = pushDir * 3.8;
+                    en.vz = 3.6;
+                    sfxKO();
+                  } else {
+                    en.state = 'hurt';
+                    en.useCombatSheet = true;
+                    en.animRow = 2;
+                    en.animFrame = 0;
+                    en.stateDuration = 16;
+                    en.stateTimer = 16;
+                    en.vx = pushDir * 3.4;
+                    en.vz = 1.8;
+                    sfxHitEnemy();
+                  }
+                  pr.bounced = true;
+                  pr.vx = -pr.dir * 1.4;
+                  pr.vz = 2.6;
+                  pr.life = Math.min(pr.life, 20);
+                }
+              });
+
+              // Colisión contra vehículos
+              vehicles.forEach((car, cidx) => {
+                const ckey = 'car_' + cidx;
+                if (pr.hitIds.has(ckey)) return;
+                if (Math.abs(pr.x - car.x) <= car.halfW + 10 && Math.abs(pr.y - car.y) <= car.depth + 12 && pr.z <= car.roofZ + 12) {
+                  pr.hitIds.add(ckey);
+                  if (car.mode === 'driving') { car.mode = 'parked'; car.vx = 0; }
+                  if (car.damageStage < 3) car.damageStage++;
+                  car.shakeTimer = 14;
+                  car.hitFlash = 6;
+                  car.smearX = pr.dir * 12;
+                  screenShake = 6;
+                  spawnCarDebris(pr.x, car.y, Math.max(12, pr.z), pr.dir, car.damageStage);
+                  if (car.damageStage >= 2) spawnCarSmoke(car.x + car.facing * 26, car.y, 0, car.damageStage >= 3);
+                  sfxHitCar(car.damageStage);
+                  pr.bounced = true;
+                  pr.vx = -pr.dir * 1.5;
+                  pr.vz = 2.5;
+                  pr.life = Math.min(pr.life, 20);
+                }
+              });
+            } else {
+              pr.vz -= 0.24;
+            }
+
+            // Rebote en el suelo
+            if (pr.z <= 2) {
+              pr.z = 2;
+              if (!pr.bounced) {
+                pr.bounced = true;
+                pr.vx *= 0.45;
+                pr.vz = 2.1;
+                pr.life = Math.min(pr.life, 20);
+                spawnDust(pr.x, pr.y, pr.dir);
+                sfxLand();
+              } else {
+                pr.vz = 0;
+                pr.vx *= 0.7;
+              }
+            }
+
+            if (pr.life <= 0) projectiles.splice(i, 1);
+          }
+
+          // Actualizar objetos soltados (trompeta que suelta Henry al ser atropellado o lanzado)
+          for (let i = droppedProps.length - 1; i >= 0; i--) {
+            const dp = droppedProps[i];
+            dp.x += dp.vx;
+            dp.y += dp.vy;
+            dp.z += dp.vz;
+            dp.vz -= 0.22;
+            dp.rot += dp.vrot;
+            if (dp.z <= 2) {
+              dp.z = 2;
+              if (dp.bounces < 2) {
+                dp.bounces++;
+                dp.vz = Math.abs(dp.vz) * 0.45;
+                dp.vx *= 0.6;
+                dp.vrot *= 0.5;
+              } else {
+                dp.vz = 0;
+                dp.vx *= 0.8;
+                dp.vy = 0;
+                dp.vrot = 0;
+              }
+            }
+            dp.life--;
+            if (dp.life <= 0) droppedProps.splice(i, 1);
+          }
 
           // Actualizar partículas de impacto y humo de autos
           for (let i = carDebris.length - 1; i >= 0; i--) {
@@ -2830,7 +3190,109 @@
                 drawHitZonesDebug(en, camX);
               }
 
-              // Dibuja a la protagonista en resolución nativa HD (960x540) sin bajar calidad
+              // Dibuja una trompeta dorada estilizada en HD (para lanzamiento aéreo y caída al ser atropellado)
+              function drawTrumpetShape(cx, cy, rot, scale = 1) {
+                ctx.save();
+                ctx.translate(cx, cy);
+                ctx.rotate(rot);
+                ctx.scale(scale, scale);
+                // Contorno oscuro
+                ctx.fillStyle = '#1f1608';
+                ctx.fillRect(-15, -5, 22, 10);
+                // Cuerpo dorado principal
+                ctx.fillStyle = '#facc15';
+                ctx.fillRect(-13, -3, 18, 6);
+                ctx.fillStyle = '#fef08a';
+                ctx.fillRect(-12, -2, 14, 2);
+                // Pistones / válvulas
+                ctx.fillStyle = '#ca8a04';
+                ctx.fillRect(-5, -6, 2, 4);
+                ctx.fillRect(-1, -6, 2, 4);
+                ctx.fillRect(3, -6, 2, 4);
+                // Campana de la trompeta
+                ctx.fillStyle = '#1f1608';
+                ctx.beginPath();
+                ctx.moveTo(5, -4);
+                ctx.lineTo(17, -10);
+                ctx.lineTo(17, 10);
+                ctx.lineTo(5, 4);
+                ctx.closePath();
+                ctx.fill();
+                ctx.fillStyle = '#eab308';
+                ctx.beginPath();
+                ctx.moveTo(6, -3);
+                ctx.lineTo(15, -8);
+                ctx.lineTo(15, 8);
+                ctx.lineTo(6, 3);
+                ctx.closePath();
+                ctx.fill();
+                ctx.fillStyle = '#fef08a';
+                ctx.fillRect(13, -6, 2, 12);
+                ctx.restore();
+              }
+
+              function drawTrumpetEffectsHD(camX) {
+                // 1. Ráfagas de aire de la trompeta de Henry (A + Adelante)
+                windPuffs.forEach((w) => {
+                  const sx = Math.floor((w.x - camX) * SCALE);
+                  const sy = Math.floor((w.y - w.z) * SCALE);
+                  const alpha = Math.max(0, w.life / w.maxLife);
+                  ctx.save();
+                  ctx.globalAlpha = alpha * 0.85;
+                  ctx.strokeStyle = '#e0f2fe';
+                  ctx.lineWidth = 3;
+                  ctx.beginPath();
+                  const startAng = w.dir > 0 ? -Math.PI * 0.42 : Math.PI * 0.58;
+                  const endAng = w.dir > 0 ? Math.PI * 0.42 : Math.PI * 1.42;
+                  ctx.arc(sx, sy, w.radius * SCALE, startAng, endAng);
+                  ctx.stroke();
+                  ctx.strokeStyle = '#7dd3fc';
+                  ctx.lineWidth = 2;
+                  ctx.beginPath();
+                  ctx.moveTo(sx - w.dir * 14, sy - 6);
+                  ctx.lineTo(sx + w.dir * 8, sy - 6);
+                  ctx.moveTo(sx - w.dir * 10, sy + 6);
+                  ctx.lineTo(sx + w.dir * 12, sy + 6);
+                  ctx.stroke();
+                  ctx.restore();
+                });
+
+                // 2. Proyectil de trompeta lanzada en diagonal hacia abajo (A + Arriba)
+                projectiles.forEach((pr) => {
+                  const sx = Math.floor((pr.x - camX) * SCALE);
+                  const sy = Math.floor((pr.y - pr.z) * SCALE);
+                  const groundSy = Math.floor(pr.y * SCALE);
+                  // Sombra en el piso
+                  ctx.save();
+                  ctx.globalAlpha = 0.35;
+                  ctx.fillStyle = '#090a12';
+                  ctx.fillRect(sx - 10, groundSy - 3, 20, 5);
+                  ctx.restore();
+                  // Estela dorada
+                  ctx.save();
+                  ctx.globalAlpha = 0.4;
+                  drawTrumpetShape(sx - pr.vx * 3, sy + pr.vz * 2, pr.rot - 0.3, 0.95);
+                  ctx.restore();
+                  drawTrumpetShape(sx, sy, pr.rot, 1.1);
+                });
+
+                // 3. Trompeta soltada al ser atropellado o lanzado
+                droppedProps.forEach((dp) => {
+                  const sx = Math.floor((dp.x - camX) * SCALE);
+                  const sy = Math.floor((dp.y - dp.z) * SCALE);
+                  const groundSy = Math.floor(dp.y * SCALE);
+                  const fade = dp.life < 35 ? (dp.life / 35) : 1;
+                  ctx.save();
+                  ctx.globalAlpha = fade * 0.35;
+                  ctx.fillStyle = '#090a12';
+                  ctx.fillRect(sx - 11, groundSy - 3, 22, 5);
+                  ctx.globalAlpha = fade;
+                  drawTrumpetShape(sx, sy, dp.rot, 1.05);
+                  ctx.restore();
+                });
+              }
+
+              // Dibuja al personaje jugable en resolución nativa HD (960x540) sin bajar calidad
               function drawHeroHD(worldScreenX, worldScreenY) {
                 const sx = Math.floor(worldScreenX * SCALE);
                 const sy = Math.floor(worldScreenY * SCALE);
@@ -2842,7 +3304,8 @@
                 const sh = Math.floor(12 * shadowScale);
                 px(ctx, sx - sw / 2, sy - 6, sw, sh, PAL.shadowTint);
 
-                if (!heroSpriteReady) return;
+                const sprites = getHeroSprites();
+                if (!sprites || !sprites.moveReady) return;
 
                 // Sutil rebote vertical de 2px al caminar en pasos pares para dar más vida
                 const walkBounce =
@@ -2862,7 +3325,7 @@
                     ctx.translate(asx, 0);
                     ctx.scale(-1, 1);
                     ctx.drawImage(
-                      heroSprite,
+                      sprites.move,
                       ai.frame * SPRITE_FRAME_W, ai.row * SPRITE_FRAME_H, SPRITE_FRAME_W, SPRITE_FRAME_H,
                       Math.floor(-SPRITE_DRAW_W_HD / 2),
                       Math.floor(asy - SPRITE_FOOT_OFFSET_HD - az),
@@ -2870,7 +3333,7 @@
                     );
                   } else {
                     ctx.drawImage(
-                      heroSprite,
+                      sprites.move,
                       ai.frame * SPRITE_FRAME_W, ai.row * SPRITE_FRAME_H, SPRITE_FRAME_W, SPRITE_FRAME_H,
                       Math.floor(asx - SPRITE_DRAW_W_HD / 2),
                       Math.floor(asy - SPRITE_FOOT_OFFSET_HD - az),
@@ -2880,10 +3343,10 @@
                   ctx.restore();
                 });
 
-                const isHurtVisual = (player.hurtTimer > 0 || player.knockdownState !== '' || player.hp <= 0) && heroHurtSpriteReady;
-                const isAttacking = !isHurtVisual && player.attackTimer > 0 && heroAttackSpriteReady;
+                const isHurtVisual = (player.hurtTimer > 0 || player.knockdownState !== '' || player.hp <= 0) && sprites.hurtReady;
+                const isAttacking = !isHurtVisual && player.attackTimer > 0 && sprites.attackReady;
                 const useLargeCell = isHurtVisual || isAttacking;
-                const activeImg = isHurtVisual ? heroHurtSprite : (isAttacking ? heroAttackSprite : heroSprite);
+                const activeImg = isHurtVisual ? sprites.hurt : (isAttacking ? sprites.attack : sprites.move);
                 const frameW = useLargeCell ? ATTACK_FRAME_W : SPRITE_FRAME_W;
                 const frameH = useLargeCell ? ATTACK_FRAME_H : SPRITE_FRAME_H;
                 const drawW = useLargeCell ? ATTACK_DRAW_W_HD : SPRITE_DRAW_W_HD;
@@ -2897,6 +3360,27 @@
 
                 const shouldFlip = (player.facing < 0);
                 const blinkOff = player.invulnTimer > 0 && !player.knockdownState && Math.floor(frameCount / 3) % 2 === 0;
+
+                // Aura de defensa militar ("¡Firmes ya!") de Henry
+                if (player.guardTimer > 0) {
+                  ctx.save();
+                  ctx.strokeStyle = player.blockFlash > 0 ? '#fef08a' : '#38bdf8';
+                  ctx.fillStyle = player.blockFlash > 0 ? 'rgba(250, 204, 21, 0.25)' : 'rgba(56, 189, 248, 0.16)';
+                  ctx.lineWidth = player.blockFlash > 0 ? 4 : 3;
+                  ctx.beginPath();
+                  ctx.ellipse(sx, sy - zOffset - 56, 40, 56, 0, 0, Math.PI * 2);
+                  ctx.fill();
+                  ctx.stroke();
+                  if (player.blockFlash > 0) {
+                    ctx.textAlign = 'center';
+                    ctx.font = 'bold 13px monospace';
+                    ctx.fillStyle = '#090a12';
+                    ctx.fillText('¡BLOQUEO!', sx + 1, sy - zOffset - 120);
+                    ctx.fillStyle = '#fef08a';
+                    ctx.fillText('¡BLOQUEO!', sx, sy - zOffset - 121);
+                  }
+                  ctx.restore();
+                }
 
                 if (!blinkOff) {
                   ctx.save();
@@ -2942,8 +3426,8 @@
                 px(ctx, 0, 0, NATIVE_W, 26, 'rgba(13, 15, 28, 0.92)');
                 px(ctx, 0, 25, NATIVE_W, 1, '#3f476e');
 
-                // Barra de vida de Samy (izquierda)
-                ctx.fillStyle = '#ffd147';
+                // Barra de vida del personaje actual (izquierda)
+                ctx.fillStyle = currentCharacter.accent || '#ffd147';
                 ctx.font = 'bold 8px monospace';
                 ctx.fillText(currentCharacter.name.toUpperCase() + ' HP ' + player.hp, 8, 10);
                 const hpX = 8, hpY = 14, hpW = 92;
@@ -2977,7 +3461,7 @@
                   ctx.textAlign = 'center';
                   ctx.fillStyle = '#ef4444';
                   ctx.font = 'bold 14px monospace';
-                  ctx.fillText('¡SAMY NOQUEADA!', NATIVE_W / 2, 116);
+                  ctx.fillText(currentCharacter.koText || '¡NOQUEADO!', NATIVE_W / 2, 116);
                   ctx.fillStyle = '#e2e8f0';
                   ctx.font = 'bold 8px monospace';
                   ctx.fillText('Presiona R o ESPACIO para volver a intentarlo', NATIVE_W / 2, 134);
@@ -3009,31 +3493,74 @@
                 ctx.drawImage(worldCanvas, previewCam, 0, NATIVE_W, NATIVE_H, 0, 0, NATIVE_W, NATIVE_H);
                 drawAnimatedWorldProps(previewCam);
 
-                px(ctx, 0, 0, NATIVE_W, NATIVE_H, 'rgba(11, 13, 24, 0.62)');
+                px(ctx, 0, 0, NATIVE_W, NATIVE_H, 'rgba(11, 13, 24, 0.66)');
 
-                px(ctx, 52, 24, 376, 136, 'rgba(18, 21, 38, 0.93)');
+                // Panel superior de título
+                px(ctx, 52, 14, 376, 98, 'rgba(18, 21, 38, 0.94)');
                 ctx.strokeStyle = '#ffd147';
                 ctx.lineWidth = 2;
-                ctx.strokeRect(52, 24, 376, 136);
+                ctx.strokeRect(52, 14, 376, 98);
 
                 ctx.textAlign = 'center';
                 ctx.fillStyle = '#090a12';
                 ctx.font = 'bold 20px monospace';
-                ctx.fillText('EL UKULELE DORADO', NATIVE_W / 2 + 22, 60);
+                ctx.fillText('EL UKULELE DORADO', NATIVE_W / 2 + 2, 42);
                 ctx.fillStyle = '#ffd147';
-                ctx.fillText('EL UKULELE DORADO', NATIVE_W / 2 + 20, 58);
+                ctx.fillText('EL UKULELE DORADO', NATIVE_W / 2, 40);
 
                 ctx.fillStyle = '#fb7185';
-                ctx.font = 'bold 9px monospace';
-                ctx.fillText('LA DEPORTIVA → INFONAVIT DEPORTIVA', NATIVE_W / 2 + 20, 78);
+                ctx.font = 'bold 8px monospace';
+                ctx.fillText('LA DEPORTIVA → INFONAVIT DEPORTIVA', NATIVE_W / 2, 56);
 
                 ctx.fillStyle = '#e2e8f0';
-                ctx.font = '8px monospace';
-                ctx.fillText('Unos tipos robaron el ukulele dorado para tu mamá.', NATIVE_W / 2 + 22, 102);
-                ctx.fillText('Sal de La Deportiva, cruza los murales y recupéralo.', NATIVE_W / 2 + 22, 116);
+                ctx.font = '7.5px monospace';
+                ctx.fillText('Unos tipos robaron el ukulele dorado. ¡Elige personaje y recupéralo!', NATIVE_W / 2, 74);
                 ctx.fillStyle = '#93c5fd';
-                ctx.fillText('←→↑↓ Mover | ←←/→→ Correr | ↑↑ Saltar | ↓↓ Agachar | I (A) Golpes', NATIVE_W / 2 + 20, 140);
+                ctx.fillText('←→ Elegir Personaje | I (A) Golpes | ↑↑ Saltar | ↓↓ Agachar', NATIVE_W / 2, 92);
+                ctx.fillStyle = '#fde047';
+                ctx.font = 'bold 7.5px monospace';
+                ctx.fillText('SELECCIONA TU PERSONAJE (CLIC O ← / →):', NATIVE_W / 2, 106);
 
+                // Tarjetas de selección de personaje (Samy y Henry)
+                charCardRects.forEach((card) => {
+                  const ch = CHARACTERS[card.id];
+                  const isSel = currentCharacter.id === card.id;
+                  const isHov = hoveredCharId === card.id;
+                  px(ctx, card.x + 2, card.y + 2, card.w, card.h, 'rgba(5, 7, 15, 0.85)');
+                  px(ctx, card.x, card.y, card.w, card.h, isSel ? 'rgba(30, 41, 72, 0.96)' : (isHov ? 'rgba(26, 32, 56, 0.92)' : 'rgba(18, 21, 38, 0.88)'));
+                  ctx.strokeStyle = isSel ? ch.accent : (isHov ? '#94a3b8' : '#334155');
+                  ctx.lineWidth = isSel ? 2.5 : 1.5;
+                  ctx.strokeRect(card.x, card.y, card.w, card.h);
+
+                  if (isSel) {
+                    px(ctx, card.x + 4, card.y + 4, 46, 11, ch.accent);
+                    ctx.fillStyle = '#0f172a';
+                    ctx.font = 'bold 6.5px monospace';
+                    ctx.textAlign = 'left';
+                    ctx.fillText('★ ACTIVO', card.x + 7, card.y + 12);
+                  }
+
+                  ctx.textAlign = 'left';
+                  ctx.fillStyle = isSel ? ch.accent : '#e2e8f0';
+                  ctx.font = 'bold 11px monospace';
+                  ctx.fillText(ch.name.toUpperCase(), card.x + 68, card.y + 38);
+
+                  ctx.fillStyle = '#cbd5e1';
+                  ctx.font = '7px monospace';
+                  ctx.fillText(ch.specialty, card.x + 68, card.y + 52);
+
+                  ctx.fillStyle = '#93c5fd';
+                  ctx.font = '6.5px monospace';
+                  if (ch.id === 'samy') {
+                    ctx.fillText('A+→ Guitarra larga', card.x + 68, card.y + 66);
+                    ctx.fillText('A+↓ Onda choque', card.x + 68, card.y + 77);
+                  } else {
+                    ctx.fillText('A+→ Ráfaga aire', card.x + 68, card.y + 66);
+                    ctx.fillText('A+← ¡Firmes ya!', card.x + 68, card.y + 77);
+                  }
+                });
+
+                // Botón PLAY
                 const bx = playButtonRect.x, by = playButtonRect.y, bw = playButtonRect.w, bh = playButtonRect.h;
                 px(ctx, bx + 3, by + 3, bw, bh, '#090a12');
                 px(ctx, bx, by, bw, bh, playBtnHover ? '#fde047' : '#f59e0b');
@@ -3042,27 +3569,28 @@
                 ctx.lineWidth = 2;
                 ctx.strokeRect(bx, by, bw, bh);
 
+                ctx.textAlign = 'center';
                 ctx.fillStyle = '#111827';
-                ctx.font = 'bold 15px monospace';
-                ctx.fillText('▶ PLAY', NATIVE_W / 2, by + 22);
+                ctx.font = 'bold 14px monospace';
+                ctx.fillText('▶ PLAY (' + currentCharacter.name.toUpperCase() + ')', NATIVE_W / 2, by + 21);
                 ctx.textAlign = 'left';
                 ctx.restore();
 
-                // Vista previa HD del personaje seleccionado en el menú (Samy)
-                if (heroSpriteReady) {
-                  const menuFrame = Math.floor(frameCount / 9) % SPRITE_COLS;
-                  ctx.drawImage(
-                    heroSprite,
-                    menuFrame * SPRITE_FRAME_W, 0 * SPRITE_FRAME_H, SPRITE_FRAME_W, SPRITE_FRAME_H,
-                    116, 126, 136, 136
-                  );
-                  ctx.save();
-                  ctx.textAlign = 'center';
-                  ctx.fillStyle = '#ffd147';
-                  ctx.font = 'bold 14px monospace';
-                  ctx.fillText(currentCharacter.name.toUpperCase(), 184, 276);
-                  ctx.restore();
-                }
+                // Sprites animados en HD dentro de cada tarjeta de personaje
+                const menuFrame = Math.floor(frameCount / 9) % SPRITE_COLS;
+                charCardRects.forEach((card) => {
+                  const sp = CHAR_SPRITES[card.id];
+                  if (sp && sp.moveReady) {
+                    const drawSize = 128;
+                    const cx = Math.floor((card.x + 34) * SCALE - drawSize / 2);
+                    const cy = Math.floor((card.y + 46) * SCALE - drawSize / 2);
+                    ctx.drawImage(
+                      sp.move,
+                      menuFrame * SPRITE_FRAME_W, 0 * SPRITE_FRAME_H, SPRITE_FRAME_W, SPRITE_FRAME_H,
+                      cx, cy, drawSize, drawSize
+                    );
+                  }
+                });
               }
 
               function render() {
@@ -3121,6 +3649,7 @@
                 actors.forEach((a) => a.draw());
 
                 drawCarDebrisHD(camX);
+                drawTrumpetEffectsHD(camX);
 
                 // 3. Elementos en primer plano delante del jugador
                 ctx.save();
