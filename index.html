@@ -1137,6 +1137,12 @@
           const onRoof = player.z >= car.roofZ - 10 && Math.abs(player.x - car.x) <= car.halfW + 14 && Math.abs(player.y - car.y) <= car.depth + 10;
           const hitCar = Math.abs(hitX - car.x) <= car.halfW + reachX && Math.abs(player.y - car.y) <= car.depth + reachY && player.z < car.roofZ + 28;
           if (onRoof || hitCar) {
+            // Balance: la ráfaga de aire de Henry solo sacude el auto ligeramente (no lo desarma como un guitarrazo)
+            if (isHenry && attackType === 'attack_long') {
+              car.shakeTimer = 7;
+              screenShake = 2;
+              return;
+            }
             if (car.mode === 'driving') {
               car.mode = 'parked';
               car.vx = 0;
@@ -1164,13 +1170,16 @@
         });
 
         // Impacto contra enemigos NPC (Chakal) usando las 2 zonas de colisión (superior e inferior)
+        // Balance de personajes:
+        // - Samy (Guitarra): daño pesado cuerpo a cuerpo (guitarrazo largo = 24 dmg)
+        // - Henry (Trompeta): mayor alcance/empuje con ráfaga de aire, pero daño ligero (9 dmg) para no estar roto
         const dmgMap = isHenry ? {
           attack_simple: { dmg: 14, kbX: 2.3, kbZ: 0.0, targetZone: 'upper', zMin: player.z + 20, zMax: player.z + 48 },
-          attack_long: { dmg: 18, kbX: 5.4, kbZ: 1.0, targetZone: 'both', zMin: player.z + 10, zMax: player.z + 48 },
-          attack_low: { dmg: 20, kbX: 2.8, kbZ: 1.5, targetZone: 'lower', zMin: player.z, zMax: player.z + 22 }
+          attack_long: { dmg: 9, kbX: 5.4, kbZ: 0.9, targetZone: 'both', zMin: player.z + 10, zMax: player.z + 48 },
+          attack_low: { dmg: 18, kbX: 2.8, kbZ: 1.5, targetZone: 'lower', zMin: player.z, zMax: player.z + 22 }
         } : {
           attack_simple: { dmg: 14, kbX: 2.2, kbZ: 0.0, targetZone: 'upper', zMin: player.z + 20, zMax: player.z + 48 },
-          attack_long: { dmg: 22, kbX: 3.6, kbZ: 0.6, targetZone: 'both', zMin: player.z + 12, zMax: player.z + 48 },
+          attack_long: { dmg: 24, kbX: 3.6, kbZ: 0.6, targetZone: 'both', zMin: player.z + 12, zMax: player.z + 48 },
           attack_back: { dmg: 20, kbX: 3.8, kbZ: 0.8, targetZone: 'both', zMin: player.z + 14, zMax: player.z + 48 },
           attack_low: { dmg: 24, kbX: 2.4, kbZ: 2.6, targetZone: 'lower', zMin: player.z, zMax: player.z + 24 },
           attack_up: { dmg: 26, kbX: 2.8, kbZ: 2.2, targetZone: 'both', zMin: player.z, zMax: player.z + 58 }
@@ -2323,7 +2332,7 @@
                 if (en.state === 'ko' || pr.hitIds.has(idx)) return;
                 if (Math.abs(pr.x - en.x) <= 22 && Math.abs(pr.y - en.y) <= 18 && pr.z <= en.z + 52) {
                   pr.hitIds.add(idx);
-                  en.hp = Math.max(0, en.hp - 25);
+                  en.hp = Math.max(0, en.hp - 20);
                   en.hitFlash = 8;
                   const pushDir = pr.dir;
                   en.facing = -pushDir;
