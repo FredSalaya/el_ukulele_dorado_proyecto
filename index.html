@@ -177,29 +177,22 @@
 
     .action-pad {
       display: flex;
-      gap: 8px;
+      gap: 14px;
       pointer-events: auto;
     }
 
     .action-btn {
-      width: 54px;
-      height: 54px;
+      width: 58px;
+      height: 58px;
       border-radius: 50%;
       background: rgba(230, 72, 72, 0.85);
       border: 2px solid #fff;
       color: #fff;
       font-family: 'Courier New', Courier, monospace;
       font-weight: bold;
-      font-size: 10px;
+      font-size: 11px;
       box-shadow: 0 4px 0 rgba(0, 0, 0, 0.6);
       touch-action: none;
-    }
-
-    .action-btn.backjump-btn {
-      background: rgba(58, 134, 255, 0.85);
-      width: 48px;
-      height: 48px;
-      align-self: center;
     }
 
     .action-btn:active,
@@ -307,9 +300,6 @@
         <button class="dpad-btn dpad-right" data-key="ArrowRight">▶</button>
       </div>
       <div class="action-pad">
-        <button class="action-btn backjump-btn" data-key="ShiftLeft">CORRER</button>
-        <button class="action-btn backjump-btn" data-key="BackJump">◀◀</button>
-        <button class="action-btn backjump-btn" data-key="CrouchHold">▼▼</button>
         <button class="action-btn" data-key="AttackNow">A</button>
         <button class="action-btn" data-key="JumpNow">SALTAR</button>
       </div>
@@ -3551,22 +3541,12 @@
 
                   ctx.textAlign = 'left';
                   ctx.fillStyle = isSel ? ch.accent : '#e2e8f0';
-                  ctx.font = 'bold 11px monospace';
-                  ctx.fillText(ch.name.toUpperCase(), card.x + 68, card.y + 38);
+                  ctx.font = 'bold 12px monospace';
+                  ctx.fillText(ch.name.toUpperCase(), card.x + 68, card.y + 44);
 
                   ctx.fillStyle = '#cbd5e1';
-                  ctx.font = '7px monospace';
-                  ctx.fillText(ch.specialty, card.x + 68, card.y + 52);
-
-                  ctx.fillStyle = '#93c5fd';
-                  ctx.font = '6.5px monospace';
-                  if (ch.id === 'samy') {
-                    ctx.fillText('A+→ Guitarra larga', card.x + 68, card.y + 66);
-                    ctx.fillText('A+↓ Onda choque', card.x + 68, card.y + 77);
-                  } else {
-                    ctx.fillText('A+→ Ráfaga aire', card.x + 68, card.y + 66);
-                    ctx.fillText('A+← ¡Firmes ya!', card.x + 68, card.y + 77);
-                  }
+                  ctx.font = '7.5px monospace';
+                  ctx.fillText(ch.specialty, card.x + 68, card.y + 60);
                 });
 
                 // Botón PLAY
