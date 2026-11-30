@@ -207,6 +207,69 @@
       transform: translateY(2px);
       filter: brightness(1.2);
     }
+
+    #loading-screen {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 50% 42%, #1a2140 0%, #0b0d18 85%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 50;
+      transition: opacity 0.35s ease;
+    }
+
+    #loading-screen.fade-out {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .load-card {
+      width: min(82%, 440px);
+      padding: 24px 28px;
+      background: rgba(18, 21, 38, 0.94);
+      border: 2px solid #ffd147;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.75);
+      text-align: center;
+    }
+
+    .load-title {
+      color: #ffd147;
+      font-size: 20px;
+      font-weight: bold;
+      letter-spacing: 2px;
+      text-shadow: 2px 2px 0 #090a12;
+      margin-bottom: 6px;
+    }
+
+    .load-sub {
+      color: #93c5fd;
+      font-size: 11px;
+      margin-bottom: 18px;
+    }
+
+    .load-bar-wrap {
+      width: 100%;
+      height: 16px;
+      background: #14182b;
+      border: 2px solid #3f476e;
+      padding: 2px;
+      margin-bottom: 10px;
+    }
+
+    #load-bar-fill {
+      width: 0%;
+      height: 100%;
+      background: linear-gradient(90deg, #f59e0b 0%, #ffd147 60%, #fef08a 100%);
+      transition: width 0.18s ease-out;
+    }
+
+    #load-status {
+      color: #e2e8f0;
+      font-size: 11px;
+      min-height: 16px;
+    }
   </style>
 </head>
 <body>
@@ -217,6 +280,17 @@
     <div id="top-bar">
       <button id="btn-mute" class="pixel-btn" title="Silenciar / Activar sonido">SONIDO: ON</button>
       <button id="btn-menu" class="pixel-btn hidden" title="Volver al menú">MENÚ</button>
+    </div>
+
+    <div id="loading-screen">
+      <div class="load-card">
+        <div class="load-title">♪ EL UKULELE DORADO ♪</div>
+        <div class="load-sub">CARGANDO SPRITE SHEETS Y ESCENARIO...</div>
+        <div class="load-bar-wrap">
+          <div id="load-bar-fill"></div>
+        </div>
+        <div id="load-status">Preparando recursos (0%)</div>
+      </div>
     </div>
 
     <div id="controls-hint" class="hidden">
@@ -316,27 +390,73 @@
           id: 'samy',
           name: 'Samy',
           sheet: 'assets/samy/samy_sheet.png',
-          attackSheet: 'assets/samy/samy_attacks_sheet.png'
           attackSheet: 'assets/samy/samy_attacks_sheet.png',
           hurtSheet: 'assets/samy/samy_hurt_sheet.png'
         }
       };
       let currentCharacter = CHARACTERS.samy;
 
-      const heroSprite = new Image();
+      // =========================================================
+      // SISTEMA DE PANTALLA DE CARGA (PRECARGA DE TODOS LOS SPRITES)
+      // =========================================================
+      const loadingScreenEl = document.getElementById('loading-screen');
+      const loadBarFillEl = document.getElementById('load-bar-fill');
+      const loadStatusEl = document.getElementById('load-status');
+      const loadStartTime = performance.now();
+      let totalAssets = 0;
+      let loadedAssets = 0;
+      let loadingFinished = false;
+
+      function finishLoadingScreen() {
+        if (loadingFinished) return;
+        loadingFinished = true;
+        if (loadBarFillEl) loadBarFillEl.style.width = '100%';
+        if (loadStatusEl) loadStatusEl.textContent = '¡Listo para jugar! (100%)';
+        const elapsed = performance.now() - loadStartTime;
+        const delay = Math.max(0, 320 - elapsed);
+        setTimeout(() => {
+          if (loadingScreenEl) {
+            loadingScreenEl.classList.add('fade-out');
+            setTimeout(() => { loadingScreenEl.style.display = 'none'; }, 380);
+          }
+        }, delay);
+      }
+
+      function loadManagedSprite(src, label, onReady) {
+        totalAssets++;
+        const img = new Image();
+        let settled = false;
+        const markDone = (ok) => {
+          if (settled) return;
+          settled = true;
+          loadedAssets++;
+          if (ok && onReady) onReady();
+          const pct = Math.round((loadedAssets / Math.max(1, totalAssets)) * 100);
+          if (loadBarFillEl) loadBarFillEl.style.width = pct + '%';
+          if (loadStatusEl) {
+            loadStatusEl.textContent = ok
+              ? `Cargado: ${label} (${loadedAssets}/${totalAssets} — ${pct}%)`
+              : `Aviso: ${label} no disponible (${loadedAssets}/${totalAssets})`;
+          }
+          if (loadedAssets >= totalAssets) finishLoadingScreen();
+        };
+        img.onload = () => markDone(true);
+        img.onerror = () => markDone(false);
+        img.src = src;
+        return img;
+      }
+
+      // Seguro de tiempo máximo (si algún archivo tardara demasiado no se bloquea la pantalla)
+      setTimeout(() => { if (!loadingFinished) finishLoadingScreen(); }, 6000);
+
       let heroSpriteReady = false;
-      heroSprite.onload = () => { heroSpriteReady = true; };
-      heroSprite.src = currentCharacter.sheet;
+      const heroSprite = loadManagedSprite(currentCharacter.sheet, 'Samy (Movimiento)', () => { heroSpriteReady = true; });
 
-      const heroAttackSprite = new Image();
       let heroAttackSpriteReady = false;
-      heroAttackSprite.onload = () => { heroAttackSpriteReady = true; };
-      heroAttackSprite.src = currentCharacter.attackSheet;
+      const heroAttackSprite = loadManagedSprite(currentCharacter.attackSheet, 'Samy (Golpes)', () => { heroAttackSpriteReady = true; });
 
-      const heroHurtSprite = new Image();
       let heroHurtSpriteReady = false;
-      heroHurtSprite.onload = () => { heroHurtSpriteReady = true; };
-      heroHurtSprite.src = currentCharacter.hurtSheet;
+      const heroHurtSprite = loadManagedSprite(currentCharacter.hurtSheet, 'Samy (Colisiones)', () => { heroHurtSpriteReady = true; });
 
       // =========================================================
       // 2B. PLANTILLA ESTÁNDAR DE VEHÍCULOS (4 cols x 2 rows, 1536x448)
@@ -352,10 +472,8 @@
       const CAR_DRAW_H_HD = 149;
       const CAR_FOOT_OFFSET_HD = Math.round(CAR_DRAW_H_HD * (CAR_BASELINE_Y / CAR_FRAME_H));
 
-      const carSprite = new Image();
       let carSpriteReady = false;
-      carSprite.onload = () => { carSpriteReady = true; };
-      carSprite.src = 'assets/vehicles/auto_sheet.png';
+      const carSprite = loadManagedSprite('assets/vehicles/auto_sheet.png', 'Vehículos', () => { carSpriteReady = true; });
 
       // =========================================================
       // 2C. ENEMIGO NPC: CHAKAL (misma plantilla que Samy)
@@ -364,15 +482,11 @@
       //   Row 0: Puñetazo con smear | Row 1: Patada fuerte con smear
       //   Row 2: Recibiendo golpe (Hitstun) | Row 3: Derribado / KO
       // =========================================================
-      const chakalSprite = new Image();
       let chakalSpriteReady = false;
-      chakalSprite.onload = () => { chakalSpriteReady = true; };
-      chakalSprite.src = 'assets/chakal/chakal_sheet.png';
+      const chakalSprite = loadManagedSprite('assets/chakal/chakal_sheet.png', 'Chakal (Movimiento)', () => { chakalSpriteReady = true; });
 
-      const chakalAttackSprite = new Image();
       let chakalAttackSpriteReady = false;
-      chakalAttackSprite.onload = () => { chakalAttackSpriteReady = true; };
-      chakalAttackSprite.src = 'assets/chakal/chakal_attacks_sheet.png';
+      const chakalAttackSprite = loadManagedSprite('assets/chakal/chakal_attacks_sheet.png', 'Chakal (Combate)', () => { chakalAttackSpriteReady = true; });
 
       // =========================================================
       // 3. AUDIO RETRO SINTETIZADO (WEB AUDIO API)
@@ -617,7 +731,6 @@
 
       function getCharacterHitZones(ent) {
         const isCrouching = !!(ent.isCrouching || ent.action === 'attack_low' || ent.state === 'crouch');
-        const isKO = ent.state === 'ko' || (ent.hp !== undefined && ent.hp <= 0);
         const isKO = ent.state === 'ko' || ent.knockdownState === 'flying' || ent.knockdownState === 'lying' || (ent.hp !== undefined && ent.hp <= 0);
         if (isKO) return { lower: null, upper: null };
         const lower = {
@@ -949,10 +1062,8 @@
         });
       }
 
-      function damagePlayer(dmg, knockDir) {
-        if (player.invulnTimer > 0 || player.hp <= 0 || player.dashTimer > 0) return;
-        function damagePlayer(dmg, knockDir, hitZone = 'upper') {
-          if (player.invulnTimer > 0 || player.hp <= 0 || player.dashTimer > 0 || player.knockdownState) return;
+      function damagePlayer(dmg, knockDir, hitZone = 'upper') {
+        if (player.invulnTimer > 0 || player.hp <= 0 || player.dashTimer > 0 || player.knockdownState) return;
           player.hp = Math.max(0, player.hp - dmg);
           player.hurtTimer = 14;
           player.invulnTimer = 34;
@@ -1016,7 +1127,6 @@
         }
 
         function triggerAttack() {
-          if (player.attackCooldown > 0 || player.hurtTimer > 0 || player.hp <= 0) return;
           if (player.attackCooldown > 0 || player.hurtTimer > 0 || player.knockdownState || player.hp <= 0) return;
           const holdRight = !!(keys['ArrowRight'] || keys['KeyD']);
           const holdLeft = !!(keys['ArrowLeft'] || keys['KeyA']);
@@ -2342,10 +2452,8 @@
               }
             }
           } else {
-            // EN EL AIRE (SALTAR ↑↑, SALTO ATRÁS ←← o GOLPE VERTICAL A+↑)
-            if (player.attackTimer > 0) {
-              // EN EL AIRE (SALTAR ↑↑, SALTO ATRÁS ←←, GOLPE VERTICAL A+↑ o LANZADA POR AUTO)
-              if (player.knockdownState === 'flying') {
+            // EN EL AIRE (SALTAR ↑↑, SALTO ATRÁS ←←, GOLPE VERTICAL A+↑ o LANZADA POR AUTO)
+            if (player.knockdownState === 'flying') {
                 player.vx *= 0.96;
                 player.vy *= 0.90;
                 player.hurtRow = 2;
@@ -2418,44 +2526,32 @@
                     ridingCar = car;
                   }
                 } else {
-                  // Colisión sólida lateral / profundidad (no atraviesa el auto en el suelo)
-                  if (!wasInX && wasInY) {
-                    player.x = player.x < car.x ? (car.x - car.halfW - 0.5) : (car.x + car.halfW + 0.5);
-                    player.vx = 0;
-                  } else if (wasInX && !wasInY) {
-                    player.y = player.y < car.y ? (car.y - car.depth - 0.5) : (car.y + car.depth + 0.5);
-                    player.vy = 0;
-                  } else {
-                    const dxEdge = (car.halfW + 1) - Math.abs(player.x - car.x);
-                    const dyEdge = (car.depth + 1) - Math.abs(player.y - car.y);
-                    if (dxEdge < dyEdge) {
-                      // Si el auto viene andando rápido -> ¡atropella a Samy y sale volando!
-                      if (car.mode === 'driving' && Math.abs(car.vx) > 0.35 && player.invulnTimer === 0 && !player.knockdownState && player.dashTimer === 0) {
-                        launchPlayerByCar(car);
-                      } else if (!player.knockdownState) {
-                        // Colisión sólida lateral / profundidad (no atraviesa el auto en el suelo)
-                        if (!wasInX && wasInY) {
-                          player.x = player.x < car.x ? (car.x - car.halfW - 0.5) : (car.x + car.halfW + 0.5);
-                          player.vx = 0;
-                        } else {
-                        } else if (wasInX && !wasInY) {
-                          player.y = player.y < car.y ? (car.y - car.depth - 0.5) : (car.y + car.depth + 0.5);
-                          player.vy = 0;
-                        } else {
-                          const dxEdge = (car.halfW + 1) - Math.abs(player.x - car.x);
-                          const dyEdge = (car.depth + 1) - Math.abs(player.y - car.y);
-                          if (dxEdge < dyEdge) {
-                            player.x = player.x < car.x ? (car.x - car.halfW - 0.5) : (car.x + car.halfW + 0.5);
-                            player.vx = 0;
-                          } else {
-                            player.y = player.y < car.y ? (car.y - car.depth - 0.5) : (car.y + car.depth + 0.5);
-                            player.vy = 0;
-                          }
-                        }
+                  // Si el auto viene andando rápido -> ¡atropella a Samy y sale volando!
+                  if (car.mode === 'driving' && Math.abs(car.vx) > 0.35 && player.invulnTimer === 0 && !player.knockdownState && player.dashTimer === 0) {
+                    launchPlayerByCar(car);
+                  } else if (!player.knockdownState) {
+                    // Colisión sólida lateral / profundidad (no atraviesa el auto en el suelo)
+                    if (!wasInX && wasInY) {
+                      player.x = player.x < car.x ? (car.x - car.halfW - 0.5) : (car.x + car.halfW + 0.5);
+                      player.vx = 0;
+                    } else if (wasInX && !wasInY) {
+                      player.y = player.y < car.y ? (car.y - car.depth - 0.5) : (car.y + car.depth + 0.5);
+                      player.vy = 0;
+                    } else {
+                      const dxEdge = (car.halfW + 1) - Math.abs(player.x - car.x);
+                      const dyEdge = (car.depth + 1) - Math.abs(player.y - car.y);
+                      if (dxEdge < dyEdge) {
+                        player.x = player.x < car.x ? (car.x - car.halfW - 0.5) : (car.x + car.halfW + 0.5);
+                        player.vx = 0;
+                      } else {
+                        player.y = player.y < car.y ? (car.y - car.depth - 0.5) : (car.y + car.depth + 0.5);
+                        player.vy = 0;
                       }
                     }
                   }
                 }
+              }
+            }
 
                 // Si estaba sobre un auto en movimiento, acompáñalo
                 if (ridingCar && ridingCar.mode === 'driving' && player.onGround) {
@@ -2784,13 +2880,6 @@
                   ctx.restore();
                 });
 
-                const isAttacking = player.attackTimer > 0 && heroAttackSpriteReady;
-                const activeImg = isAttacking ? heroAttackSprite : heroSprite;
-                const frameW = isAttacking ? ATTACK_FRAME_W : SPRITE_FRAME_W;
-                const frameH = isAttacking ? ATTACK_FRAME_H : SPRITE_FRAME_H;
-                const drawW = isAttacking ? ATTACK_DRAW_W_HD : SPRITE_DRAW_W_HD;
-                const drawH = isAttacking ? ATTACK_DRAW_H_HD : SPRITE_DRAW_H_HD;
-                const footOff = isAttacking ? ATTACK_FOOT_OFFSET_HD : SPRITE_FOOT_OFFSET_HD;
                 const isHurtVisual = (player.hurtTimer > 0 || player.knockdownState !== '' || player.hp <= 0) && heroHurtSpriteReady;
                 const isAttacking = !isHurtVisual && player.attackTimer > 0 && heroAttackSpriteReady;
                 const useLargeCell = isHurtVisual || isAttacking;
@@ -2802,13 +2891,11 @@
                 const footOff = useLargeCell ? ATTACK_FOOT_OFFSET_HD : SPRITE_FOOT_OFFSET_HD;
 
                 const srcX = player.animFrame * frameW;
-                const srcY = (isAttacking ? player.attackRow : player.animRow) * frameH;
                 const srcY = (isHurtVisual ? player.hurtRow : (isAttacking ? player.attackRow : player.animRow)) * frameH;
                 const drawX = Math.floor(sx - drawW / 2);
                 const drawY = Math.floor(sy - footOff - zOffset - walkBounce);
 
                 const shouldFlip = (player.facing < 0);
-                const blinkOff = player.invulnTimer > 0 && Math.floor(frameCount / 3) % 2 === 0;
                 const blinkOff = player.invulnTimer > 0 && !player.knockdownState && Math.floor(frameCount / 3) % 2 === 0;
 
                 if (!blinkOff) {
