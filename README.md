@@ -52,6 +52,14 @@ Henry (especialidad: **Trompeta & Cocina**) usa exactamente la misma plantilla e
 - **Fila 4 (`I` / `A` + Arriba):** Salta y **arroja la trompeta en diagonal hacia abajo** como proyectil
 - **Al ser atropellado o lanzado:** Suelta su trompeta al caer (animación + objeto físico rebotando en el suelo)
 
+### Tercer personaje elegible: Gatito (`assets/gatito/`)
+Gatito (especialidad: **Agilidad Felina**) mide aproximadamente la mitad de estatura (`82 px` dentro de la misma plantilla estándar `gatito_sheet.png`, `gatito_attacks_sheet.png`, `gatito_hurt_sheet.png`):
+- **Fila 0 (`I` / `A`):** Zarpazo natural rápido al tren inferior
+- **Fila 1 (`I` / `A` + Adelante):** Se lanza hacia adelante dando un zarpazo
+- **Fila 2 (`I` / `A` + Atrás):** Huida veloz (esquive con mayor distancia que `<<`)
+- **Fila 3 (`I` / `A` + Abajo):** Salta y baja en picada diagonal hacia adelante
+- **Fila 4 (`I` / `A` + Arriba):** Tacleada aérea muy alta hacia arriba
+
 ## Plantilla estándar de Enemigos NPC (Chakal)
 Los enemigos siguen la misma escala y alineación que Samy en su carpeta (`assets/chakal/`):
 - **Movimiento (`assets/chakal/chakal_sheet.png`):** `1536 × 1152 px` (8×6, `192 × 192 px` por celda, pies en `y = 180`).

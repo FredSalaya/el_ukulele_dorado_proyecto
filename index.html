@@ -394,6 +394,9 @@
           name: 'Henry',
           specialty: 'Trompeta & Cocina',
           accent: '#4ade80',
+          maxHp: 100,
+          speedMult: 1.0,
+          isSmall: false,
           koText: '¡HENRY NOQUEADO!',
           idleLabel: 'LISTO',
           knockdownLabel: '¡ATROPELLADO!',
@@ -401,9 +404,25 @@
           sheet: 'assets/Henry/henry_sheet.png',
           attackSheet: 'assets/Henry/henry_attacks_sheet.png',
           hurtSheet: 'assets/Henry/henry_hurt_sheet.png'
+        },
+        gatito: {
+          id: 'gatito',
+          name: 'Gatito',
+          specialty: 'Agilidad Felina',
+          accent: '#fb923c',
+          maxHp: 85,
+          speedMult: 1.15,
+          isSmall: true,
+          koText: '¡GATITO NOQUEADO!',
+          idleLabel: 'LISTO',
+          knockdownLabel: '¡VOLÓ EL MICHI!',
+          koLabel: 'NOQUEADO',
+          sheet: 'assets/gatito/gatito_sheet.png',
+          attackSheet: 'assets/gatito/gatito_attacks_sheet.png',
+          hurtSheet: 'assets/gatito/gatito_hurt_sheet.png'
         }
       };
-      const CHARACTER_LIST = [CHARACTERS.samy, CHARACTERS.henry];
+      const CHARACTER_LIST = [CHARACTERS.samy, CHARACTERS.henry, CHARACTERS.gatito];
       let currentCharacter = CHARACTERS.samy;
 
       // =========================================================
@@ -607,6 +626,16 @@
         playTone(680, 0.06, 'square', 0.09, 420);
         setTimeout(() => playTone(920, 0.08, 'triangle', 0.08, 720), 28);
       }
+      function sfxCatSwipe() {
+        // Zarpazo rápido de Gatito
+        playTone(640, 0.05, 'triangle', 0.08, 320);
+        setTimeout(() => playTone(880, 0.05, 'sine', 0.06, 520), 22);
+      }
+      function sfxCatLeap() {
+        // Salto / huida ágil de Gatito
+        playTone(380, 0.09, 'sine', 0.08, 760);
+        setTimeout(() => playTone(620, 0.07, 'triangle', 0.06, 920), 40);
+      }
 
       btnMute.addEventListener('click', () => {
         initAudio();
@@ -625,10 +654,11 @@
       let zoneBannerTimer = 0;
       let zoneBannerText = '';
 
-      const playButtonRect = { x: 175, y: 222, w: 130, h: 32 };
+      const playButtonRect = { x: 165, y: 222, w: 150, h: 32 };
       const charCardRects = [
-        { id: 'samy', x: 76, y: 122, w: 154, h: 90 },
-        { id: 'henry', x: 250, y: 122, w: 154, h: 90 }
+        { id: 'samy', x: 30, y: 122, w: 132, h: 90 },
+        { id: 'henry', x: 174, y: 122, w: 132, h: 90 },
+        { id: 'gatito', x: 318, y: 122, w: 132, h: 90 }
       ];
       let playBtnHover = false;
       let hoveredCharId = null;
@@ -787,24 +817,26 @@
       let showHitboxes = false;
 
       function getCharacterHitZones(ent) {
+        const isSmallCat = (ent === player && currentCharacter.isSmall);
         const isCrouching = !!(ent.isCrouching || ent.action === 'attack_low' || ent.state === 'crouch');
         const isKO = ent.state === 'ko' || ent.knockdownState === 'flying' || ent.knockdownState === 'lying' || (ent.hp !== undefined && ent.hp <= 0);
         if (isKO) return { lower: null, upper: null };
         const lower = {
           x: ent.x,
           y: ent.y,
-          halfW: 16,
+          halfW: isSmallCat ? 14 : 16,
           depth: 12,
           zMin: ent.z,
-          zMax: ent.z + (isCrouching ? 20 : 24)
+          zMax: ent.z + (isSmallCat ? 22 : (isCrouching ? 20 : 24))
         };
-        const upper = isCrouching ? null : {
+        // Gatito mide la mitad: en el suelo evita golpes altos (upper), pero en el aire sí puede ser interceptado
+        const upper = (isCrouching || (isSmallCat && ent.z < 14)) ? null : {
           x: ent.x,
           y: ent.y,
-          halfW: 15,
+          halfW: isSmallCat ? 13 : 15,
           depth: 12,
-          zMin: ent.z + 24,
-          zMax: ent.z + 52
+          zMin: isSmallCat ? ent.z : (ent.z + 24),
+          zMax: isSmallCat ? (ent.z + 24) : (ent.z + 52)
         };
         return { lower, upper };
       }
@@ -870,8 +902,8 @@
         player.vy = 0;
         player.vz = 0;
         player.facing = 1;
-        player.hp = 100;
-        player.maxHp = 100;
+        player.hp = currentCharacter.maxHp || 100;
+        player.maxHp = currentCharacter.maxHp || 100;
         player.hurtTimer = 0;
         player.hurtDuration = 16;
         player.hurtRow = 0;
@@ -1074,9 +1106,10 @@
 
       function applyAttackHitbox(attackType) {
         const isHenry = currentCharacter.id === 'henry';
+        const isGatito = currentCharacter.id === 'gatito';
 
-        // Defensa militar de Henry (Row 2): NO es golpe, es postura defensiva ("¡Firmes ya!")
-        if (isHenry && attackType === 'guard') {
+        // Defensa militar de Henry (Row 2) y Huida veloz de Gatito (Row 2): NO golpean
+        if ((isHenry && attackType === 'guard') || (isGatito && attackType === 'evade_back')) {
           return;
         }
 
@@ -1092,7 +1125,29 @@
         let reachY = 14;
         let dir = player.facing;
 
-        if (attackType === 'attack_long') {
+        if (isGatito) {
+          if (attackType === 'attack_simple') {
+            // Gatito mide la mitad: zarpazo natural corto dirigido al tren inferior
+            hitX = player.x + player.facing * 20;
+            reachX = 22;
+            reachY = 13;
+          } else if (attackType === 'attack_long') {
+            // Zarpazo en embestida hacia adelante
+            hitX = player.x + player.facing * 28;
+            reachX = 30;
+            reachY = 14;
+          } else if (attackType === 'attack_low') {
+            // Picada diagonal hacia adelante
+            hitX = player.x + player.facing * 24;
+            reachX = 28;
+            reachY = 15;
+          } else if (attackType === 'attack_up') {
+            // Tacleada aérea muy alta
+            hitX = player.x + player.facing * 16;
+            reachX = 24;
+            reachY = 14;
+          }
+        } else if (attackType === 'attack_long') {
           if (isHenry) {
             // Henry: toca la trompeta y genera una pequeña ráfaga de aire con mayor alcance y empuje
             hitX = player.x + player.facing * 52;
@@ -1163,7 +1218,13 @@
         // Balance de personajes:
         // - Samy (Guitarra): daño pesado cuerpo a cuerpo (guitarrazo largo = 24 dmg)
         // - Henry (Trompeta): mayor alcance/empuje con ráfaga de aire, pero daño ligero (9 dmg) para no estar roto
-        const dmgMap = isHenry ? {
+        // - Gatito (Agilidad): mitad de tamaño -> golpes en el suelo pegan en hitbox inferior ('lower'), gran movilidad aérea
+        const dmgMap = isGatito ? {
+          attack_simple: { dmg: 10, kbX: 1.8, kbZ: 0.0, targetZone: 'lower', zMin: player.z, zMax: player.z + 20 },
+          attack_long: { dmg: 14, kbX: 3.0, kbZ: 0.5, targetZone: 'lower', zMin: player.z, zMax: player.z + 24 },
+          attack_low: { dmg: 18, kbX: 3.4, kbZ: 1.4, targetZone: 'both', zMin: player.z, zMax: player.z + 44 },
+          attack_up: { dmg: 16, kbX: 2.0, kbZ: 3.2, targetZone: 'both', zMin: player.z, zMax: player.z + 52 }
+        } : (isHenry ? {
           attack_simple: { dmg: 14, kbX: 2.3, kbZ: 0.0, targetZone: 'upper', zMin: player.z + 20, zMax: player.z + 48 },
           attack_long: { dmg: 9, kbX: 5.4, kbZ: 0.9, targetZone: 'both', zMin: player.z + 10, zMax: player.z + 48 },
           attack_low: { dmg: 18, kbX: 2.8, kbZ: 1.5, targetZone: 'lower', zMin: player.z, zMax: player.z + 22 }
@@ -1173,7 +1234,7 @@
           attack_back: { dmg: 20, kbX: 3.8, kbZ: 0.8, targetZone: 'both', zMin: player.z + 14, zMax: player.z + 48 },
           attack_low: { dmg: 24, kbX: 2.4, kbZ: 2.6, targetZone: 'lower', zMin: player.z, zMax: player.z + 24 },
           attack_up: { dmg: 26, kbX: 2.8, kbZ: 2.2, targetZone: 'both', zMin: player.z, zMax: player.z + 58 }
-        };
+        });
         const atkInfo = dmgMap[attackType] || dmgMap.attack_simple;
         const playerAtkBox = {
           x: hitX,
@@ -1309,6 +1370,7 @@
       function triggerAttack() {
         if (player.attackCooldown > 0 || player.hurtTimer > 0 || player.knockdownState || player.hp <= 0) return;
         const isHenry = currentCharacter.id === 'henry';
+        const isGatito = currentCharacter.id === 'gatito';
         const holdRight = !!(keys['ArrowRight'] || keys['KeyD']);
         const holdLeft = !!(keys['ArrowLeft'] || keys['KeyA']);
         const holdUp = !!(keys['ArrowUp'] || keys['KeyW']);
@@ -1321,6 +1383,75 @@
         player.dashTimer = 0;
         player.guardTimer = 0;
         player.attackHitApplied = false;
+
+        if (isGatito) {
+          if (holdUp) {
+            // Gatito A + Arriba: salta MUY alto haciendo tacleada aérea hacia arriba
+            player.action = 'attack_up';
+            player.attackRow = 4;
+            player.attackDuration = 22;
+            player.attackTimer = 22;
+            player.attackCooldown = 24;
+            if (player.onGround) {
+              player.vz = 5.6;
+              player.onGround = false;
+            } else {
+              player.vz = Math.max(player.vz, 3.8);
+            }
+            player.vx = player.facing * 1.4;
+            spawnDust(player.x, player.y, -player.facing);
+            sfxCatLeap();
+          } else if (holdDown) {
+            // Gatito A + Abajo: salta y luego baja en diagonal hacia adelante (picada felina)
+            player.action = 'attack_low';
+            player.attackRow = 3;
+            player.attackDuration = 24;
+            player.attackTimer = 24;
+            player.attackCooldown = 24;
+            if (player.onGround) {
+              player.vz = 4.1;
+              player.onGround = false;
+            }
+            player.vx = player.facing * 1.6;
+            player.vy = 0;
+            sfxCatLeap();
+          } else if (holdBack) {
+            // Gatito A + Atrás: huida tipo esquive veloz (recorre más distancia que <<)
+            player.action = 'evade_back';
+            player.attackRow = 2;
+            player.attackDuration = 18;
+            player.attackTimer = 18;
+            player.attackCooldown = 20;
+            player.invulnTimer = Math.max(player.invulnTimer, 18);
+            player.vx = -player.facing * 6.8;
+            player.vy = 0;
+            spawnDust(player.x + player.facing * 8, player.y, player.facing);
+            sfxCatLeap();
+          } else if (holdFwd) {
+            // Gatito A + Adelante: se lanza hacia adelante dando un zarpazo
+            player.action = 'attack_long';
+            player.attackRow = 1;
+            player.attackDuration = 16;
+            player.attackTimer = 16;
+            player.attackCooldown = 18;
+            player.vx = player.facing * 5.2;
+            player.vy = 0;
+            spawnDust(player.x - player.facing * 8, player.y, -player.facing);
+            sfxCatSwipe();
+          } else {
+            // Gatito A neutral: zarpazo natural rápido (golpea hitbox inferior)
+            player.action = 'attack_simple';
+            player.attackRow = 0;
+            player.attackDuration = 12;
+            player.attackTimer = 12;
+            player.attackCooldown = 14;
+            player.vx = player.facing * 1.1;
+            player.vy = 0;
+            sfxCatSwipe();
+          }
+          player.animFrame = 0;
+          return;
+        }
 
         if (holdUp) {
           // A + Arriba:
@@ -1423,12 +1554,16 @@
           if (gameState === STATE.MENU) {
             if (!wasDown && (e.code === 'ArrowLeft' || e.code === 'KeyA')) {
               initAudio();
-              selectCharacter('samy');
+              const idx = CHARACTER_LIST.findIndex((c) => c.id === currentCharacter.id);
+              const prev = CHARACTER_LIST[(idx - 1 + CHARACTER_LIST.length) % CHARACTER_LIST.length];
+              selectCharacter(prev.id);
               return;
             }
             if (!wasDown && (e.code === 'ArrowRight' || e.code === 'KeyD')) {
               initAudio();
-              selectCharacter('henry');
+              const idx = CHARACTER_LIST.findIndex((c) => c.id === currentCharacter.id);
+              const next = CHARACTER_LIST[(idx + 1) % CHARACTER_LIST.length];
+              selectCharacter(next.id);
               return;
             }
             if (e.code === 'Enter' || e.code === 'Space') {
@@ -2237,6 +2372,7 @@
 
         function getActionLabel() {
           const isHenry = currentCharacter.id === 'henry';
+          const isGatito = currentCharacter.id === 'gatito';
           switch (player.action) {
             case 'walk_fwd': return 'CAMINAR →';
             case 'walk_back': return 'ATRÁS ←';
@@ -2246,12 +2382,13 @@
             case 'jump': return 'SALTAR ↑↑';
             case 'back_jump': return 'SALTO ATRÁS <<';
             case 'crouch': return 'AGACHARSE ↓↓';
-            case 'attack_simple': return isHenry ? 'PUÑO SIMPLE (A)' : 'GOLPE SIMPLE (A)';
-            case 'attack_long': return isHenry ? 'RÁFAGA TROMPETA (A+→)' : 'GOLPE LARGO (A+→)';
+            case 'attack_simple': return isGatito ? 'ZARPAZO BAJO (A)' : (isHenry ? 'PUÑO SIMPLE (A)' : 'GOLPE SIMPLE (A)');
+            case 'attack_long': return isGatito ? 'EMBESTIDA FELINA (A+→)' : (isHenry ? 'RÁFAGA TROMPETA (A+→)' : 'GOLPE LARGO (A+→)');
             case 'attack_back': return 'TACLEADA ESPALDA (A+←)';
             case 'guard': return '¡FIRMES YA! DEFENSA (A+←)';
-            case 'attack_low': return isHenry ? 'PATADA BAJA (A+↓)' : 'GOLPE BAJO (A+↓)';
-            case 'attack_up': return isHenry ? 'LANZAR TROMPETA (A+↑)' : 'GOLPE VERTICAL (A+↑)';
+            case 'evade_back': return 'HUIDA VELOZ (A+←)';
+            case 'attack_low': return isGatito ? 'PICADA DIAGONAL (A+↓)' : (isHenry ? 'PATADA BAJA (A+↓)' : 'GOLPE BAJO (A+↓)');
+            case 'attack_up': return isGatito ? 'TACLEADA ALTA (A+↑)' : (isHenry ? 'LANZAR TROMPETA (A+↑)' : 'GOLPE VERTICAL (A+↑)');
             case 'hurt': return '¡DAÑO!';
             case 'knockdown': return currentCharacter.knockdownLabel || '¡ATROPELLADA!';
             case 'getup': return 'LEVANTÁNDOSE';
@@ -2711,12 +2848,20 @@
               const elapsed = player.hurtDuration - player.hurtTimer;
               player.animFrame = Math.min(3, Math.floor((elapsed / player.hurtDuration) * 4));
             } else if (player.attackTimer > 0) {
-              // GOLPES DIRECCIONALES CON SMEAR FRAMES (samy_attacks_sheet.png: 4 frames)
+              // GOLPES DIRECCIONALES CON SMEAR FRAMES (4 frames)
               const elapsed = player.attackDuration - player.attackTimer;
               const progress = elapsed / player.attackDuration;
               player.animFrame = Math.min(3, Math.floor(progress * ATTACK_COLS));
-              player.vx *= 0.84;
+              const isCatDash = currentCharacter.id === 'gatito' && (player.action === 'evade_back' || player.action === 'attack_long');
+              player.vx *= isCatDash ? 0.93 : 0.84;
               player.vy = 0;
+              if (isCatDash && player.attackTimer % 3 === 0) {
+                afterImages.push({
+                  x: player.x, y: player.y, z: player.z,
+                  row: 2, frame: 3,
+                  flip: player.facing < 0, life: 8, maxLife: 8
+                });
+              }
               if (!player.attackHitApplied && player.animFrame >= 1) {
                 player.attackHitApplied = true;
                 applyAttackHitbox(player.action);
@@ -2758,8 +2903,9 @@
               if (player.sprintDir === 1 && !moveRight) player.sprintDir = 0;
               if (player.sprintDir === -1 && !moveLeft) player.sprintDir = 0;
               const isSprinting = running || (player.sprintDir === 1 && moveRight) || (player.sprintDir === -1 && moveLeft);
-              const speedX = isSprinting ? 3.55 : 1.95;
-              const speedY = isSprinting ? 1.95 : 1.25;
+              const speedMult = currentCharacter.speedMult || 1.0;
+              const speedX = (isSprinting ? 3.55 : 1.95) * speedMult;
+              const speedY = (isSprinting ? 1.95 : 1.25) * speedMult;
 
               let dx = 0;
               let dy = 0;
@@ -2823,7 +2969,16 @@
                 player.animFrame = Math.min(3, Math.floor(progress * ATTACK_COLS));
                 player.vx *= 0.94;
                 player.vy = 0;
-                if (!player.attackHitApplied && player.animFrame >= 1) {
+                // Gatito A+Abajo: primero sube y a mitad de animación baja en picada diagonal hacia adelante
+                if (currentCharacter.id === 'gatito' && player.action === 'attack_low') {
+                  if (!player.attackHitApplied && player.animFrame >= 2) {
+                    player.attackHitApplied = true;
+                    player.vx = player.facing * 5.4;
+                    player.vz = -3.8;
+                    sfxCatSwipe();
+                    applyAttackHitbox(player.action);
+                  }
+                } else if (!player.attackHitApplied && player.animFrame >= 1) {
                   player.attackHitApplied = true;
                   applyAttackHitbox(player.action);
                 }
@@ -3520,7 +3675,7 @@
                 ctx.font = 'bold 7.5px monospace';
                 ctx.fillText('SELECCIONA TU PERSONAJE (CLIC O ← / →):', NATIVE_W / 2, 106);
 
-                // Tarjetas de selección de personaje (Samy y Henry)
+                // Tarjetas de selección de personaje (Samy, Henry y Gatito)
                 charCardRects.forEach((card) => {
                   const ch = CHARACTERS[card.id];
                   const isSel = currentCharacter.id === card.id;
@@ -3532,21 +3687,21 @@
                   ctx.strokeRect(card.x, card.y, card.w, card.h);
 
                   if (isSel) {
-                    px(ctx, card.x + 4, card.y + 4, 46, 11, ch.accent);
+                    px(ctx, card.x + 4, card.y + 4, 42, 10, ch.accent);
                     ctx.fillStyle = '#0f172a';
-                    ctx.font = 'bold 6.5px monospace';
+                    ctx.font = 'bold 6px monospace';
                     ctx.textAlign = 'left';
-                    ctx.fillText('★ ACTIVO', card.x + 7, card.y + 12);
+                    ctx.fillText('★ ACTIVO', card.x + 6, card.y + 11);
                   }
 
                   ctx.textAlign = 'left';
                   ctx.fillStyle = isSel ? ch.accent : '#e2e8f0';
-                  ctx.font = 'bold 12px monospace';
-                  ctx.fillText(ch.name.toUpperCase(), card.x + 68, card.y + 44);
+                  ctx.font = 'bold 11px monospace';
+                  ctx.fillText(ch.name.toUpperCase(), card.x + 58, card.y + 42);
 
                   ctx.fillStyle = '#cbd5e1';
-                  ctx.font = '7.5px monospace';
-                  ctx.fillText(ch.specialty, card.x + 68, card.y + 60);
+                  ctx.font = '6.5px monospace';
+                  ctx.fillText(ch.specialty, card.x + 58, card.y + 56);
                 });
 
                 // Botón PLAY
@@ -3560,7 +3715,7 @@
 
                 ctx.textAlign = 'center';
                 ctx.fillStyle = '#111827';
-                ctx.font = 'bold 14px monospace';
+                ctx.font = 'bold 13px monospace';
                 ctx.fillText('▶ PLAY (' + currentCharacter.name.toUpperCase() + ')', NATIVE_W / 2, by + 21);
                 ctx.textAlign = 'left';
                 ctx.restore();
@@ -3570,9 +3725,9 @@
                 charCardRects.forEach((card) => {
                   const sp = CHAR_SPRITES[card.id];
                   if (sp && sp.moveReady) {
-                    const drawSize = 128;
-                    const cx = Math.floor((card.x + 34) * SCALE - drawSize / 2);
-                    const cy = Math.floor((card.y + 46) * SCALE - drawSize / 2);
+                    const drawSize = card.id === 'gatito' ? 148 : 118;
+                    const cx = Math.floor((card.x + 30) * SCALE - drawSize / 2);
+                    const cy = Math.floor((card.y + (card.id === 'gatito' ? 38 : 48)) * SCALE - drawSize / 2);
                     ctx.drawImage(
                       sp.move,
                       menuFrame * SPRITE_FRAME_W, 0 * SPRITE_FRAME_H, SPRITE_FRAME_W, SPRITE_FRAME_H,

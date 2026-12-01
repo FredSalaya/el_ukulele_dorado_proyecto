@@ -10,6 +10,7 @@
 | :--- | :--- | :--- | :---: | :---: | :---: | :--- | :--- |
 | **Samy** | Bruiser / Cuerpo a cuerpo pesado | Ukulele & Guitarra | `100` | `1.95` / `3.55` | **21.6** | Alto daño directo con guitarra en todas las direcciones; destruye autos rápido | Sin bloqueo dedicado; tiene que exponerse más de cerca |
 | **Henry** | Zoner / Control y Defensa | Trompeta & Cocina | `100` | `1.95` / `3.55` | **12.2** *(15.2 sin contar defensa)* | Ráfaga de aire con gran alcance y empuje (`kbX 5.4`), bloqueo militar `0 dmg`, proyectil aéreo diagonal | Menor daño bruto por golpe; su ráfaga no desarma autos; suelta la trompeta al ser lanzado |
+| **Gatito** | Rushdown / Movilidad extrema (pequeño) | Agilidad Felina | **`85`** | **`2.24` / `4.08`** *(+15%)* | **11.6** *(14.5 sin contar huida)* | Mitad de estatura (los puñetazos altos `upper` pasan por encima en el suelo), velocidad +15%, huida veloz con invulnerabilidad, salto altísimo (`vz 5.6`) | Menos HP (`85`), daño bajo por golpe, sus ataques en el suelo solo pegan al hitbox inferior (`lower`) |
 
 ---
 
@@ -32,6 +33,15 @@
 | **2** | `A + ←` | ¡Firmes ya! (Defensa militar) | `0` | — | — | `24` / `22` | Defensa | **Bloquea golpes enemigos** (`0 HP` de daño + `¡BLOQUEO!`) |
 | **3** | `A + ↓` | Patada baja | `18` | `28` | `2.8` / `1.5` | `16` / `18` | Inferior | Más rápida que el golpe bajo de Samy, pero menos área y daño |
 | **4** | `A + ↑` | Lanzamiento aéreo de trompeta | `20` | Proyectil diagonal | `3.4` / `1.8` | `22` / `24` | Proyectil | Salta (`vz 4.0`) y arroja la trompeta en diagonal hacia abajo; golpea enemigos y autos |
+
+### Gatito (`assets/gatito/`)
+| Slot | Entrada | Nombre | Daño | Alcance (`reachX`) | Empuje (`kbX` / `kbZ`) | Duración / Cooldown (frames) | Zona | Efecto Especial |
+| :---: | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| **0** | `A` | Zarpazo natural | **`10`** | `22` | `1.8` / `0.0` | `12` / `14` | **Inferior** | Muy rápido; al medir la mitad, solo alcanza el tren inferior |
+| **1** | `A + →` | Zarpazo en embestida | `14` | `30` | `3.0` / `0.5` | `16` / `18` | **Inferior** | Se lanza hacia adelante (`vx 5.2`) con estelas |
+| **2** | `A + ←` | Huida veloz | `0` | — | — | `18` / `20` | Esquive | Retroceso larguísimo (`vx -6.8`, mayor que `<<`) + `18` frames invulnerable |
+| **3** | `A + ↓` | Salto + Picada diagonal | `18` | `28` | `3.4` / `1.4` | `24` / `24` | Ambas | Salta (`vz 4.1`) y en el frame 2 cae en picada diagonal hacia adelante (`vx 5.4, vz -3.8`) |
+| **4** | `A + ↑` | Tacleada aérea alta | `16` | `24` | `2.0` / `3.2` | `22` / `24` | Ambas | Salto altísimo (`vz 5.6`) hacia arriba; alcanza hitboxes altos y techos de autos |
 
 ---
 
